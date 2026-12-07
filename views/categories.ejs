@@ -6,7 +6,7 @@
     <div class="list-tools"><a class="btn btn-sm btn-outline" href="/catalogue/all.pdf" target="_blank"><%- icon('download', 14) %> Full Catalogue (PDF)</a><a class="btn btn-sm btn-navy" href="/products"><%- icon('grid', 14) %> All Products</a></div></div>
   <div class="allcats" data-edit="/admin#/categories" data-edit-label="Categories">
     <% categories.forEach(c => { %>
-    <div class="allcat rv">
+    <div class="allcat">
       <a href="/products/<%= c.slug %>" class="ac-img"><% if (c.image_id || c.banner_id) { %><img src="/media/<%= c.image_id || c.banner_id %>" alt="<%= c.name %>" loading="lazy"><% } else { %><%- art(carts[c.slug] || 'laptop') %><% } %></a>
       <div class="ac-body">
         <a href="/products/<%= c.slug %>" class="ac-name"><%= c.name %></a>
