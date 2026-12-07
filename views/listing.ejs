@@ -1,7 +1,35 @@
 <%- include('partials/header') %>
 <% const qs = (o) => { const x = Object.assign({}, query, o); Object.keys(x).forEach(k => (x[k] === '' || x[k] == null) && delete x[k]); const s2 = new URLSearchParams(x).toString(); return s2 ? '?' + s2 : ''; }; %>
 <div class="wrap">
-  <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <%- icon('right', 12) %> <a href="/products">Products</a><% if (cat) { %> <%- icon('right', 12) %> <span><%= cat.name %></span><% } %></nav>
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <%- icon('right', 12) %> <a href="/categories">Products</a><% if (cat) { %> <%- icon('right', 12) %> <span><%= cat.name %></span><% } %><% if (brand) { %> <%- icon('right', 12) %> <a href="/brands">Brands</a> <%- icon('right', 12) %> <span><%= brand.name %></span><% } %></nav>
+  <% if (cat && !query.page && !query.q) { const yt = (cat.video_url || '').match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/); const heroArt = {'business-computing':'laptop','video-surveillance':'dome','enterprise-networking':'switch','access-attendance':'attendance','power-backup':'ups','print-display':'mfp'}[cat.slug] || 'laptop'; const tc = Object.fromEntries(typeCounts.map(x => [x.subtype, x.n])); %>
+  <section class="cat-hero" data-edit="/admin#/categories/<%= cat.id %>" data-edit-label="Category page, banner &amp; video">
+    <div class="ch-media">
+      <% if (cat.video_id) { %><video autoplay muted loop playsinline preload="metadata" <%- cat.banner_id ? 'poster="/media/' + cat.banner_id + '"' : '' %>><source src="/media/<%= cat.video_id %>"></video>
+      <% } else if (yt) { %><iframe src="https://www.youtube-nocookie.com/embed/<%= yt[1] %>?autoplay=1&mute=1&loop=1&playlist=<%= yt[1] %>&controls=0&modestbranding=1&playsinline=1&rel=0" title="<%= cat.name %> video" allow="autoplay; encrypted-media" loading="lazy"></iframe>
+      <% } else if (cat.video_url) { %><video autoplay muted loop playsinline preload="metadata"><source src="<%= cat.video_url %>"></video>
+      <% } else if (cat.banner_id) { %><img src="/media/<%= cat.banner_id %>" alt="<%= cat.name %>">
+      <% } else { %><div class="ch-art"><%- art(heroArt) %></div><% } %>
+    </div>
+    <div class="ch-copy">
+      <div class="eyebrow light">CATEGORY · <%= total %> PRODUCTS</div>
+      <h1><%= cat.name %></h1>
+      <p><%= cat.blurb %></p>
+      <div class="ch-btns">
+        <button class="btn btn-primary" data-open="enquiry" data-need="1" data-form="Category quote — <%= cat.name %>"><%- icon('quote', 16) %> Get a Quote</button>
+        <a class="btn btn-ghost" href="/catalogue/<%= cat.slug %>.pdf" target="_blank" rel="noopener"><%- icon('download', 16) %> Download Catalogue</a>
+        <a class="btn btn-wa" target="_blank" rel="noopener" href="https://wa.me/<%= waNum %>?text=<%= encodeURIComponent('Hi, I need expert advice on ' + cat.name) %>"><%- icon('wa', 16) %> Talk to Expert</a>
+      </div>
+    </div>
+  </section>
+  <section class="cat-intro">
+    <div class="ci-text"><div class="eyebrow">ABOUT THIS CATEGORY</div><h2 class="h3">Why buy <%= cat.name %> from IT Paradise</h2>
+      <% (cat.intro || cat.blurb || '').split(/\n\s*\n/).forEach(par => { %><p><%= par %></p><% }) %>
+      <ul class="ticks small"><li><%- icon('check', 15) %> Genuine products with GST bill &amp; warranty</li><li><%- icon('check', 15) %> Site survey, installation &amp; configuration</li><li><%- icon('check', 15) %> AMC &amp; service support with ticket tracking</li></ul></div>
+    <div class="ci-types"><% (cat.subtypes || '').split(',').filter(Boolean).forEach(t => { t = t.trim(); %><a href="?type=<%= encodeURIComponent(t) %>#plist" class="ci-type <%= query.type === t ? 'on' : '' %>"><b><%= t %></b><small><%= tc[t] || 0 %> product<%= (tc[t] || 0) === 1 ? "" : "s" %></small><%- icon('arrow', 14) %></a><% }) %></div>
+  </section>
+  <% } %>
+  <% if (brand) { %><section class="brand-hero"><div class="bh-logo"><% if (brand.logo_id) { %><img src="/media/<%= brand.logo_id %>" alt="<%= brand.name %>"><% } else { %><b><%= brand.name %></b><% } %></div><div><div class="eyebrow">BRAND</div><h1 class="h1"><%= brand.name %></h1><p class="muted"><%= brand.about || ('Genuine ' + brand.name + ' products — supplied, installed and supported by IT Paradise, Bhilwara.') %></p></div></section><% } %>
   <% if (cat) { %>
   <div class="filters">
     <% (cat.subtypes || '').split(',').filter(Boolean).forEach(t => { %><a href="<%= qs({ type: query.type === t ? '' : t, page: '' }) %>" class="fchip <%= query.type === t ? 'on' : '' %>"><%= t %></a><% }) %>
@@ -13,7 +41,7 @@
   </div>
   <% } %>
   <div class="list-head">
-    <div><h1 class="h1"><%= cat ? cat.name : (query.q ? 'Results for “' + query.q + '”' : 'All products') %></h1>
+    <div><<%= cat && !query.page && !query.q ? 'h2' : 'h1' %> class="h1" id="plist"><%= cat ? (query.type ? query.type : 'All ' + cat.name + ' products') : brand ? brand.name + ' products' : (query.q ? 'Results for “' + query.q + '”' : 'All products') %></<%= cat && !query.page && !query.q ? 'h2' : 'h1' %>>
       <p class="muted"><%= total %> products<%= cat ? ' · supply + installation available' : ' across ' + categories.length + ' categories' %></p></div>
     <div class="list-tools">
       <% if (!cat) { %><div class="pills"><a class="<%= !query.sort ? 'on' : '' %>" href="<%= qs({ sort: '' }) %>">Popular</a><a class="<%= query.sort === 'new' ? 'on' : '' %>" href="<%= qs({ sort: 'new' }) %>">New</a><a class="<%= query.sort === 'price' ? 'on' : '' %>" href="<%= qs({ sort: 'price' }) %>">Price ↑</a></div><% } %>
@@ -22,7 +50,7 @@
     </div>
   </div>
   <% if (!items.length) { %><div class="empty card"><h3>No products found</h3><p class="muted">Tell us what you need — we’ll source it for you.</p><button class="btn btn-primary" data-open="enquiry" data-need="1" data-form="Not found: <%= query.q || '' %>">Request a quote</button></div><% } %>
-  <div class="grid6 plist"><% items.forEach(p => { %><%- include('partials/card', { p }) %><% }) %></div>
+  <div class="grid6 plist cols-<%= layout.cols %>"><% items.forEach(p => { %><%- include('partials/card', { p }) %><% }) %></div>
   <% if (pages > 1) { %><nav class="pager"><% for (let i = 1; i <= pages; i++) { if (i === 1 || i === pages || Math.abs(i - page) <= 2) { %><a href="<%= qs({ page: i }) %>" class="<%= i === page ? 'on' : '' %>"><%= i %></a><% } else if (Math.abs(i - page) === 3) { %><span>…</span><% } } %></nav><% } %>
 </div>
 <%- include('partials/footer') %>

@@ -4,9 +4,12 @@ const { q, one, getSettings } = require('../db');
 const { art } = require('../art');
 const { icon } = require('../icons');
 const pdf = require('../pdf');
+const D = require('../dealer');
+const { cataloguePdf } = require('../catalogue');
+const NAV_DEFAULT = [{ label: 'Home', url: '/', kind: 'link', on: true }, { label: 'Products', url: '/products', kind: 'products', on: true }, { label: 'Solutions', url: '/solutions', kind: 'solutions', on: true }, { label: 'Brands', url: '/brands', kind: 'brands', on: true }, { label: 'About Us', url: '/about', kind: 'about', on: true }, { label: 'Support', url: '/support', kind: 'support', on: true }, { label: 'Contact', url: '/contact', kind: 'link', on: true }];
 
 const r = express.Router();
-const DEFAULT_SECTIONS = [{ k: 'banners', on: true }, { k: 'categories', on: true }, { k: 'industries', on: true }, { k: 'best', on: true }, { k: 'how', on: true }, { k: 'quote', on: true }];
+const DEFAULT_SECTIONS = [{ k: 'banners', on: true }, { k: 'categories', on: true }, { k: 'industries', on: true }, { k: 'best', on: true }, { k: 'reviews', on: true }, { k: 'how', on: true }, { k: 'quote', on: true }];
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const inr = (n) => Number(n || 0).toLocaleString('en-IN');
 
@@ -16,7 +19,16 @@ async function base(req) {
   const sectors = await q('SELECT slug,name,icon,headline,packages FROM sectors ORDER BY sort');
   const J = (v, d) => { try { return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const wa = (s.phone_whatsapp || s.phone_sales || '').replace(/\D/g, '');
+  const dealer = await D.getDealer(req);
+  const brandsNav = await q('SELECT b.name, b.slug FROM brands b WHERE EXISTS (SELECT 1 FROM products p WHERE p.brand_id=b.id AND p.published) ORDER BY b.sort, b.name LIMIT 40');
+  const pages = await q('SELECT slug,title FROM pages ORDER BY slug');
+  const dealerOn = dealer && !dealer.pending;
   return {
+    dealer: dealerOn ? dealer : null, dealerPending: dealer && dealer.pending ? dealer : null, dealerEnabled: s.dealer_enabled !== '0',
+    priceOf: (p) => dealerOn && +p.dealer_price > 0 ? +p.dealer_price : +p.price,
+    nav: J(s.nav_menu, NAV_DEFAULT).filter(x => x.on !== false), brandsNav, pagesNav: pages,
+    layout: { header: s.layout_header || 'classic', width: s.layout_width || 'boxed', cols: s.layout_cols || '5', cards: s.layout_cards || 'shadow', radius: s.layout_radius || 'rounded', footer: s.layout_footer || 'dark', topbar: s.layout_topbar !== '0', catbar: s.layout_catbar !== '0' },
+    logoH: +s.logo_height || 44, logoHm: +s.logo_height_mobile || 34,
     s, categories, sectors, art, icon, inr, path: req.path,
     theme: { primary: s.theme_primary || '#1E9BE0', secondary: s.theme_secondary || '#1373C9', navy: s.theme_navy || '#0B1F44', font: s.heading_font || 'Poppins', bodyFont: s.body_font || 'Poppins' },
     logoUrl: s.logo_id ? '/media/' + s.logo_id : '/static/img/logo.svg', logoText: s.logo_show_text !== '0',
@@ -26,22 +38,24 @@ async function base(req) {
     img: (p, cls) => p.image_ids && p.image_ids.length ? `<img class="art ${cls || ''}" src="/media/${p.image_ids[0]}" alt="${String(p.name).replace(/"/g, '&quot;')}" loading="lazy">` : art(p.art, cls),
   };
 }
-const card = `p.id,p.slug,p.name,p.price,p.mrp,p.art,p.image_ids,p.best_seller,p.stock,c.name cat,c.slug cslug`;
+const card = `p.id,p.slug,p.name,p.price,p.mrp,p.dealer_price,p.sku,p.art,p.image_ids,p.best_seller,p.stock,c.name cat,c.slug cslug`;
 
 r.get('/', h(async (req, res) => {
   const b = await base(req);
   const best = await q(`SELECT ${card} FROM products p JOIN categories c ON c.id=p.category_id WHERE p.published AND p.best_seller ORDER BY c.sort, p.id LIMIT 10`);
-  const banners = await q('SELECT * FROM banners WHERE active ORDER BY sort');
-  res.render('home', { ...b, best, banners, title: `${b.s.company_name || 'IT PARADISE'} — Computers, CCTV, Networking & Security in Bhilwara`, desc: 'One partner for computing, security, networking, attendance, power and display — supplied, integrated and supported in Bhilwara, Rajasthan since 2006.' });
+  const banners = await q('SELECT bn.*, c.slug cslug, c.name cname, c.icon cicon FROM banners bn LEFT JOIN categories c ON c.id=bn.category_id WHERE bn.active ORDER BY bn.sort, bn.id');
+  const reviews = await q(`SELECT * FROM reviews WHERE show ORDER BY sort, id DESC LIMIT 12`);
+  res.render('home', { ...b, best, banners, reviews, title: `${b.s.company_name || 'IT PARADISE'} — Computers, CCTV, Networking & Security in Bhilwara`, desc: 'One partner for computing, security, networking, attendance, power and display — supplied, integrated and supported in Bhilwara, Rajasthan since 2006.' });
 }));
 
-async function listing(req, res, cat) {
+async function listing(req, res, cat, brand) {
   const b = await base(req);
   const w = ['p.published'], p = [];
   const add = (sql, v) => { p.push(v); w.push(sql.split('?').join('$' + p.length)); };
   if (cat) add('p.category_id=?', cat.id);
   if (req.query.type) add('p.subtype=?', req.query.type);
-  if (req.query.brand) add('p.brand_id=?', +req.query.brand);
+  if (brand) add('p.brand_id=?', brand.id);
+  else if (req.query.brand) add('p.brand_id=?', +req.query.brand);
   if (req.query.q) add(`(p.name ILIKE ? OR p.description ILIKE ? OR c.name ILIKE ? OR p.subtype ILIKE ? OR array_to_string(p.highlights,' ') ILIKE ?)`, `%${req.query.q}%`);
   if (req.query.min) add('p.price>=?', +req.query.min);
   if (req.query.max) add('p.price<=?', +req.query.max);
@@ -51,10 +65,27 @@ async function listing(req, res, cat) {
   const total = (await one(`SELECT count(*)::int n FROM products p JOIN categories c ON c.id=p.category_id WHERE ${w.join(' AND ')}`, p)).n;
   const items = await q(`SELECT ${card} FROM products p JOIN categories c ON c.id=p.category_id WHERE ${w.join(' AND ')} ORDER BY ${sort} LIMIT ${per} OFFSET ${(page - 1) * per}`, p);
   const brands = await q(`SELECT DISTINCT b.id, b.name FROM brands b JOIN products p ON p.brand_id=b.id ${cat ? 'WHERE p.category_id=' + cat.id : ''} ORDER BY b.name`);
-  const title = cat ? `${cat.name} — ${cat.blurb} in Bhilwara | IT Paradise` : req.query.q ? `Search: ${req.query.q} | IT Paradise` : 'All products | IT Paradise Bhilwara';
-  res.render('listing', { ...b, cat, items, total, page, pages: Math.ceil(total / per), brands, query: req.query, title, desc: cat ? `${cat.name}: ${cat.blurb}. Supply + installation available from IT Paradise, Bhilwara.` : 'Computers, CCTV, networking, attendance, UPS, printers and displays — supply + installation in Bhilwara.' });
+  const title = cat ? `${cat.name} — ${cat.blurb} in Bhilwara | IT Paradise` : brand ? `${brand.name} products — supply & installation in Bhilwara | IT Paradise` : req.query.q ? `Search: ${req.query.q} | IT Paradise` : 'All products | IT Paradise Bhilwara';
+  const typeCounts = cat ? await q(`SELECT subtype, count(*)::int n FROM products WHERE published AND category_id=$1 GROUP BY subtype`, [cat.id]) : [];
+  res.render('listing', { ...b, cat, brand: brand || null, typeCounts, items, total, page, pages: Math.ceil(total / per), brands, query: req.query, title, desc: cat ? `${cat.name}: ${cat.blurb}. Supply + installation available from IT Paradise, Bhilwara.` : 'Computers, CCTV, networking, attendance, UPS, printers and displays — supply + installation in Bhilwara.' });
 }
 r.get('/products', h((req, res) => listing(req, res, null)));
+r.get('/categories', h(async (req, res) => {
+  const b = await base(req);
+  res.render('categories', { ...b, title: 'All Categories | IT Paradise', desc: 'Browse all product categories — computing, CCTV, networking, attendance, power backup, printers and displays.' });
+}));
+r.get('/brands/:slug', h(async (req, res, next) => {
+  const brand = await one('SELECT * FROM brands WHERE slug=$1', [req.params.slug]);
+  if (!brand) return next();
+  return listing(req, res, null, brand);
+}));
+// Category catalogue PDF (public). Dealers get dealer prices.
+r.get('/catalogue/:slug.pdf', h(async (req, res, next) => {
+  const s = await getSettings();
+  if (req.params.slug !== 'all' && !(await one('SELECT 1 FROM categories WHERE slug=$1', [req.params.slug]))) return next();
+  const dealer = await D.getDealer(req);
+  await cataloguePdf(res, { category: req.params.slug, price: dealer && !dealer.pending ? 'dealer' : (s.catalogue_price_public || 'retail') });
+}));
 r.get('/search', h((req, res) => listing(req, res, null)));
 r.get('/products/:slug', h(async (req, res, next) => {
   const cat = await one('SELECT * FROM categories WHERE slug=$1', [req.params.slug]);
@@ -64,7 +95,7 @@ r.get('/products/:slug', h(async (req, res, next) => {
 
 r.get('/product/:slug', h(async (req, res, next) => {
   const b = await base(req);
-  const p = await one(`SELECT p.*, c.name cat, c.slug cslug, br.name brand FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN brands br ON br.id=p.brand_id WHERE p.slug=$1 AND p.published`, [req.params.slug]);
+  const p = await one(`SELECT p.*, c.name cat, c.slug cslug, br.name brand, br.slug brand_slug FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN brands br ON br.id=p.brand_id WHERE p.slug=$1 AND p.published`, [req.params.slug]);
   if (!p) return next();
   let together = p.related && p.related.length ? await q(`SELECT ${card} FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id = ANY($1) AND p.published`, [p.related]) : [];
   if (!together.length) together = await q(`SELECT ${card} FROM products p JOIN categories c ON c.id=p.category_id WHERE p.published AND p.category_id<>$1 AND p.best_seller LIMIT 3`, [p.category_id]);
@@ -156,11 +187,51 @@ r.get('/pay/:ref', h(async (req, res, next) => {
   res.render('pay', { ...b, inv, due, upi, title: `Pay ${inv.number} | IT Paradise`, desc: '' });
 }));
 
-r.get('/robots.txt', h(async (req, res) => { const s = await getSettings(); res.type('text').send(`User-agent: *\nDisallow: /crm\nDisallow: /app\nDisallow: /api\nDisallow: /q/\nDisallow: /pay/\nDisallow: /track/\nSitemap: ${s.public_url || ''}/sitemap.xml\n`); }));
+// ---------- Dealer portal ----------
+r.get('/dealer/login', h(async (req, res) => {
+  const b = await base(req);
+  if (b.dealer) return res.redirect('/dealer');
+  res.render('dealer-login', { ...b, query: req.query, tab: req.query.tab === 'register' ? 'register' : 'login', err: req.query.err || '', ok: req.query.ok || '', form: {}, title: 'Dealer Login | IT Paradise', desc: 'Registered dealers can log in to see dealer prices and place orders online.' });
+}));
+r.post('/dealer/login', h(async (req, res) => {
+  const d = await D.login(req.body.email, req.body.password);
+  if (!d) return res.redirect('/dealer/login?err=' + encodeURIComponent('Wrong email / mobile or password'));
+  D.setCookie(res, d.id);
+  res.redirect(d.status === 'approved' ? (req.body.next && /^\/[\w\-/?=&]*$/.test(req.body.next) ? req.body.next : '/dealer') : '/dealer');
+}));
+r.post('/dealer/register', h(async (req, res) => {
+  const b = await base(req); const f = req.body || {};
+  const back = (err) => res.render('dealer-login', { ...b, tab: 'register', err, ok: '', form: f, title: 'Dealer Registration | IT Paradise', desc: '' });
+  if (f.website) return res.redirect('/dealer/login'); // honeypot
+  if (!f.firm || !f.name || !f.email || !f.phone || String(f.password || '').length < 6) return back('Please fill firm, name, mobile, email and a password of at least 6 characters.');
+  if (await one('SELECT 1 FROM dealers WHERE lower(email)=lower($1)', [f.email.trim()])) return back('This email is already registered — please log in.');
+  const { normPhone, notifyRole } = require('../notify');
+  const d = await one(`INSERT INTO dealers(firm,name,phone,email,password_hash,gstin,city,address) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [f.firm.trim(), f.name.trim(), normPhone(f.phone), f.email.trim().toLowerCase(), await require('../auth').hash(String(f.password)), (f.gstin || '').toUpperCase().trim() || null, f.city || null, f.address || null]);
+  await notifyRole('owner', 'New dealer registration', `${f.firm} · ${f.city || ''} — approve in Admin → Dealers`, '/admin#/dealers');
+  D.setCookie(res, d.id);
+  res.redirect('/dealer');
+}));
+r.get('/dealer/logout', (req, res) => { res.clearCookie(D.COOKIE); res.redirect('/'); });
+r.get('/dealer', h(async (req, res) => {
+  const b = await base(req);
+  const raw = await D.getDealer(req);
+  if (!raw) return res.redirect('/dealer/login');
+  const orders = raw.pending ? [] : await q(`SELECT o.*, i.id inv_id, i.number inv_no, i.paid, (SELECT string_agg(qty::int || ' × ' || description, ', ') FROM order_items WHERE order_id=o.id) items_text FROM orders o LEFT JOIN invoices i ON i.order_id=o.id WHERE o.dealer_id=$1 ORDER BY o.id DESC LIMIT 100`, [raw.id]);
+  res.render('dealer', { ...b, me: raw, orders, placed: req.query.placed || '', title: 'Dealer Dashboard | IT Paradise', desc: '' });
+}));
+r.get('/dealer/invoice/:id', h(async (req, res, next) => {
+  const dl = await D.getDealer(req); if (!dl || dl.pending) return res.redirect('/dealer/login');
+  const inv = await one('SELECT i.id FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=$1 AND o.dealer_id=$2', [req.params.id, dl.id]);
+  if (!inv) return next();
+  await pdf.invoicePdf(res, inv.id);
+}));
+
+r.get('/robots.txt', h(async (req, res) => { const s = await getSettings(); res.type('text').send(`User-agent: *\nDisallow: /crm\nDisallow: /app\nDisallow: /api\nDisallow: /q/\nDisallow: /pay/\nDisallow: /track/\nDisallow: /dealer\nSitemap: ${s.public_url || ''}/sitemap.xml\n`); }));
 r.get('/sitemap.xml', h(async (req, res) => {
   const s = await getSettings(); const u = s.public_url || '';
-  const urls = ['/', '/products', '/about', '/contact', '/support', '/track', '/quote', '/brands', '/gallery',
-    ...(await q('SELECT slug FROM categories')).map(c => '/products/' + c.slug), ...(await q('SELECT slug FROM sectors')).map(c => '/solutions/' + c.slug),
+  const urls = ['/', '/products', '/categories', '/about', '/contact', '/support', '/track', '/quote', '/brands', '/gallery',
+    ...(await q('SELECT slug FROM categories')).map(c => '/products/' + c.slug), ...(await q('SELECT slug FROM brands WHERE slug IS NOT NULL')).map(c => '/brands/' + c.slug), ...(await q('SELECT slug FROM sectors')).map(c => '/solutions/' + c.slug),
     ...(await q('SELECT slug FROM products WHERE published')).map(p => '/product/' + p.slug), ...(await q('SELECT slug FROM pages')).map(p => '/page/' + p.slug)];
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(x => `<url><loc>${u}${x}</loc></url>`).join('')}</urlset>`);
 }));

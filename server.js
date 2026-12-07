@@ -48,12 +48,40 @@ app.use('/vendor/qr', express.static(path.join(__dirname, 'node_modules/html5-qr
 app.use('/vendor/htm', express.static(path.join(__dirname, 'node_modules/htm/dist'), { maxAge: '30d' }));
 
 app.get('/media/:id', async (req, res) => {
-  const m = await one('SELECT mime,data FROM media WHERE id=$1', [+req.params.id || 0]);
-  if (!m) return res.status(404).end();
-  res.setHeader('Content-Type', m.mime || 'image/jpeg');
+  const id = +req.params.id || 0;
+  const meta = await one('SELECT mime, octet_length(data)::int size, filename FROM media WHERE id=$1', [id]);
+  if (!meta) return res.status(404).end();
+  res.setHeader('Content-Type', meta.mime || 'image/jpeg');
   res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (/pdf/.test(meta.mime || '') && req.query.dl) res.setHeader('Content-Disposition', `attachment; filename="${String(meta.filename || 'file.pdf').replace(/[^\w.\- ]/g, '')}"`);
+  const range = req.headers.range && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+  if (range && meta.size) { // video streaming (Safari/iOS need range support)
+    const start = range[1] ? +range[1] : 0; const end = Math.min(range[2] ? +range[2] : start + 2 * 1024 * 1024 - 1, meta.size - 1);
+    if (start >= meta.size) { res.status(416).setHeader('Content-Range', `bytes */${meta.size}`); return res.end(); }
+    const part = await one('SELECT substring(data FROM $2 FOR $3) d FROM media WHERE id=$1', [id, start + 1, end - start + 1]);
+    res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${meta.size}`);
+    res.setHeader('Content-Length', end - start + 1);
+    return res.end(part.d);
+  }
+  const m = await one('SELECT data FROM media WHERE id=$1', [id]);
+  res.setHeader('Content-Length', meta.size || 0);
   res.end(m.data);
 });
+// One logo everywhere (website, CRM, admin, app, PDFs) — set in Admin → Appearance
+app.get('/logo', async (req, res) => {
+  const s = await getSettings();
+  res.setHeader('Cache-Control', 'no-cache');
+  res.redirect(302, s.logo_id ? '/media/' + s.logo_id : '/static/img/logo.svg');
+});
+app.get('/api/brand', async (req, res) => {
+  const s = await getSettings();
+  res.setHeader('Cache-Control', 'no-cache');
+  res.json({ name: s.company_name || 'IT PARADISE', tagline: s.logo_tagline || 'TECHNOLOGY. INTEGRATED.', logo: s.logo_id ? '/media/' + s.logo_id : '/static/img/logo.svg', show_text: s.logo_show_text !== '0', primary: s.theme_primary, navy: s.theme_navy });
+});
+const tallyRoutes = require('./src/routes/tally');
+app.use('/api/tally-bridge', tallyRoutes.bridge);
+app.use('/api/tally', tallyRoutes.owner);
 
 app.use('/webhooks', require('./src/routes/webhooks'));
 app.use('/api/cms', require('./src/routes/cms'));

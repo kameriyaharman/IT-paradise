@@ -148,14 +148,15 @@
     if (!l.length) { $('#qEst').textContent = '₹0'; return; }
     if (prods.length < l.length || l.some(i => !prods.find(p => p.id === i.id))) prods = await fetch('/api/public/products?ids=' + l.map(i => i.id).join(',')).then(r => r.json());
     const rows = l.map(i => ({ ...i, p: prods.find(p => p.id === i.id) })).filter(i => i.p);
-    let tot = 0;
+    let tot = 0, gst = 0;
     box.innerHTML = `<div class="qhead"><b>${rows.length} product${rows.length > 1 ? 's' : ''}</b><button type="button" class="linkbtn" data-clear>Clear list</button></div>` + rows.map(r => {
-      const pr = +r.p.price; tot += pr * r.qty;
+      const pr = +r.p.price; tot += pr * r.qty; gst += pr * r.qty * (+r.p.gst_rate || 18) / 100;
       const img = r.p.image_ids && r.p.image_ids.length ? `<img src="/media/${r.p.image_ids[0]}" alt="">` : `<img src="/static/img/logo.svg" alt="" class="ph-img">`;
-      return `<div class="qrow" data-id="${r.id}"><a href="/product/${r.p.slug}" class="qimg">${img}</a><div class="qinfo"><small>${r.p.cat || ''}</small><a href="/product/${r.p.slug}">${r.p.name}</a><span>${pr ? inr(pr) + ' + GST each' : 'Price on request'}</span></div>
+      return `<div class="qrow" data-id="${r.id}"><a href="/product/${r.p.slug}" class="qimg">${img}</a><div class="qinfo"><small>${r.p.cat || ''}</small><a href="/product/${r.p.slug}">${r.p.name}</a><span>${pr ? inr(pr) + ' + GST each' : 'Price on request'}${r.p.retail && r.p.retail > pr ? ` <s class="muted">${inr(r.p.retail)}</s>` : ''}</span></div>
         <div class="qty"><button type="button" data-d="-1">−</button><input type="number" min="1" value="${r.qty}"><button type="button" data-d="1">+</button></div><b class="qline">${pr ? inr(pr * r.qty) : '—'}</b><button type="button" class="qdel" aria-label="Remove">×</button></div>`;
     }).join('');
     $('#qEst').textContent = inr(tot);
+    if ($('#qGst')) { $('#qGst').textContent = inr(gst); $('#qGrand').textContent = inr(tot + gst); }
     // illustrations for products without photos
     rows.forEach(r => { if (r.p.art_svg) box.querySelector(`.qrow[data-id="${r.id}"] .qimg`).innerHTML = r.p.art_svg; });
   }
@@ -171,8 +172,16 @@
   $('#qsend').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target, err = $('.merr', f), btn = $('button.btn', f);
     const l = get(); if (!l.length) { err.textContent = 'Your quote list is empty — add products first.'; err.hidden = false; return; }
-    const data = Object.fromEntries(new FormData(f).entries()); data.install = !!f.install.checked; data.items = l;
+    const data = Object.fromEntries(new FormData(f).entries()); if (f.install) data.install = !!f.install.checked; data.items = l;
     err.hidden = true; btn.disabled = true; const old = btn.innerHTML; btn.textContent = 'Sending…';
+    if (f.dataset.dealer !== undefined) {
+      try {
+        const r = await fetch('/api/public/dealer/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: l, note: data.note }) });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Could not place order');
+        set([]); location.href = '/dealer?placed=' + encodeURIComponent(j.number);
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; btn.innerHTML = old; }
+      return;
+    }
     try {
       const r = await fetch('/api/public/quote-request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Something went wrong');
@@ -211,4 +220,83 @@
     const pid = (a.closest('.pcard,.pd') && (a.closest('.pcard,.pd').querySelector('[data-addq]') || {}).dataset || {}).addq;
     try { navigator.sendBeacon('/api/public/click', new Blob([JSON.stringify({ kind, page: location.pathname, product_id: pid || null, utm: src })], { type: 'application/json' })); } catch (x) { }
   }, true);
+})();
+
+// ===== v3: mega menu, banner slider, image zoom, admin edit-mode =====
+(function () {
+  const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  // Dropdown menus: hover on desktop (CSS), tap the arrow on mobile
+  $$('.nitem.has-drop .ndrop-t').forEach(b => b.addEventListener('click', (e) => { e.preventDefault(); const it = b.closest('.nitem'); const open = !it.classList.contains('open'); $$('.nitem.open').forEach(x => x !== it && x.classList.remove('open')); it.classList.toggle('open', open); b.setAttribute('aria-expanded', open); }));
+  document.addEventListener('click', (e) => { if (!e.target.closest('.nitem')) $$('.nitem.open').forEach(x => x.classList.remove('open')); });
+
+  // Home banner slider (images / category videos / YouTube)
+  const sl = $('.bslider');
+  if (sl) {
+    const slides = $$('.bs-slide', sl), dots = $$('.bs-dots button', sl); let cur = 0, timer;
+    const load = (el) => { const v = $('video[data-src]', el); if (v) { v.src = v.dataset.src; v.removeAttribute('data-src'); } const f = $('iframe[data-src]', el); if (f) { f.src = f.dataset.src; f.removeAttribute('data-src'); } };
+    const show = (i) => {
+      cur = (i + slides.length) % slides.length;
+      slides.forEach((s2, j) => { s2.classList.toggle('on', j === cur); const v = $('video', s2); if (v) { if (j === cur) { load(s2); v.play().catch(() => { }); } else v.pause(); } });
+      dots.forEach((d, j) => d.classList.toggle('on', j === cur));
+      load(slides[(cur + 1) % slides.length]);
+      clearTimeout(timer); const v = $('video', slides[cur]); timer = setTimeout(() => show(cur + 1), v ? Math.max(7000, (v.duration || 0) * 1000) || 9000 : 6000);
+    };
+    $('.bs-nav.prev', sl) && $('.bs-nav.prev', sl).addEventListener('click', () => show(cur - 1));
+    $('.bs-nav.next', sl) && $('.bs-nav.next', sl).addEventListener('click', () => show(cur + 1));
+    dots.forEach((d, j) => d.addEventListener('click', () => show(j)));
+    let x0 = null; sl.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    sl.addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) { e.preventDefault(); show(cur + (dx < 0 ? 1 : -1)); } x0 = null; });
+    sl.addEventListener('mouseenter', () => clearTimeout(timer)); sl.addEventListener('mouseleave', () => show(cur));
+    load(slides[0]); show(0);
+  }
+
+  // Product image zoom: hover magnifier on desktop + full-screen zoom viewer on click/tap
+  const main = $('#pdMain[data-zoomable]');
+  if (main) {
+    const srcs = () => { const t = $$('.pd-thumbs button[data-src]').map(b => b.dataset.src); return t.length ? t : [$('img', main) && $('img', main).src].filter(Boolean); };
+    if (matchMedia('(pointer:fine)').matches) {
+      main.addEventListener('mousemove', (e) => { const im = $('img, svg', main); if (!im) return; const r = main.getBoundingClientRect(); im.style.transformOrigin = `${(e.clientX - r.left) / r.width * 100}% ${(e.clientY - r.top) / r.height * 100}%`; im.style.transform = 'scale(2.1)'; });
+      main.addEventListener('mouseleave', () => { const im = $('img, svg', main); if (im) { im.style.transform = ''; } });
+    }
+    main.addEventListener('click', () => {
+      const list = srcs(); const curSrc = ($('img', main) || {}).src;
+      let i = Math.max(0, list.findIndex(x => curSrc && curSrc.endsWith(x)));
+      const box = document.createElement('div'); box.className = 'zoombox';
+      box.innerHTML = `<button class="zb-x" aria-label="Close">×</button>${list.length > 1 ? '<button class="zb-p" aria-label="Previous">‹</button><button class="zb-n" aria-label="Next">›</button>' : ''}<div class="zb-stage"></div><p class="zb-tip">Click / double-tap to zoom · drag to move</p>`;
+      const stage = $('.zb-stage', box); let z = 1, px = 0, py = 0, drag = null;
+      const apply = () => { const im = $('img, svg', stage); if (im) im.style.transform = `translate(${px}px,${py}px) scale(${z})`; box.classList.toggle('zoomed', z > 1); };
+      const render = () => { z = 1; px = py = 0; stage.innerHTML = list.length ? `<img src="${list[i]}" alt="" draggable="false">` : main.innerHTML.replace(/<span class="zoom-hint">.*?<\/span>/, ''); apply(); };
+      stage.addEventListener('click', (e) => { if (drag && drag.moved) return; const r = stage.getBoundingClientRect(); if (z === 1) { z = 2.6; px = (r.width / 2 - (e.clientX - r.left)) * 1.6; py = (r.height / 2 - (e.clientY - r.top)) * 1.6; } else { z = 1; px = py = 0; } apply(); });
+      stage.addEventListener('pointerdown', (e) => { if (z === 1) return; drag = { x: e.clientX - px, y: e.clientY - py, moved: false }; stage.setPointerCapture(e.pointerId); });
+      stage.addEventListener('pointermove', (e) => { if (!drag) return; px = e.clientX - drag.x; py = e.clientY - drag.y; drag.moved = true; apply(); });
+      stage.addEventListener('pointerup', () => { setTimeout(() => { drag = null; }, 0); });
+      stage.addEventListener('wheel', (e) => { e.preventDefault(); z = Math.min(5, Math.max(1, z * (e.deltaY < 0 ? 1.15 : 0.87))); if (z === 1) px = py = 0; apply(); }, { passive: false });
+      const close = () => { box.remove(); document.removeEventListener('keydown', key); document.body.style.overflow = ''; };
+      const key = (e) => { if (e.key === 'Escape') close(); if (e.key === 'ArrowRight' && list.length > 1) { i = (i + 1) % list.length; render(); } if (e.key === 'ArrowLeft' && list.length > 1) { i = (i - 1 + list.length) % list.length; render(); } };
+      $('.zb-x', box).addEventListener('click', close);
+      box.addEventListener('click', (e) => { if (e.target === box) close(); });
+      $('.zb-p', box) && $('.zb-p', box).addEventListener('click', () => { i = (i - 1 + list.length) % list.length; render(); });
+      $('.zb-n', box) && $('.zb-n', box).addEventListener('click', () => { i = (i + 1) % list.length; render(); });
+      document.addEventListener('keydown', key); document.body.style.overflow = 'hidden';
+      document.body.appendChild(box); render();
+    });
+  }
+
+  // Mobile category strip: auto-scrolls; pauses while touched
+  const cb = $('.catbar .cb-track'); if (cb) { cb.addEventListener('touchstart', () => cb.classList.add('paused'), { passive: true }); cb.addEventListener('touchend', () => setTimeout(() => cb.classList.remove('paused'), 2500)); }
+
+  // Admin "edit mode": when the owner is logged in to Admin/CRM in this browser, show where each part of the page is edited
+  let role = null; try { const t = localStorage.getItem('itp_token'); if (t) { const p = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); if (p.exp * 1000 > Date.now()) role = p.role; } } catch (e) { }
+  if (role === 'owner') {
+    const btn = document.createElement('button'); btn.className = 'editfab'; btn.innerHTML = '✏️ <span>Edit mode</span>'; btn.title = 'Show where each part of this page is edited in Admin';
+    const on = () => document.body.classList.contains('editmode');
+    const paint = () => {
+      $$('.edit-chip').forEach(x => x.remove());
+      if (!on()) return;
+      $$('[data-edit]').forEach(el => { const a = document.createElement('a'); a.className = 'edit-chip'; a.href = el.dataset.edit; a.target = '_blank'; a.textContent = '✏️ Edit: ' + (el.dataset.editLabel || 'this section'); el.appendChild(a); });
+    };
+    btn.addEventListener('click', () => { document.body.classList.toggle('editmode'); try { localStorage.setItem('itp_editmode', on() ? '1' : ''); } catch (e) { } paint(); });
+    document.body.appendChild(btn);
+    try { if (localStorage.getItem('itp_editmode') === '1') { document.body.classList.add('editmode'); paint(); } } catch (e) { }
+  }
 })();

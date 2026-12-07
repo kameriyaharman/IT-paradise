@@ -1,0 +1,34 @@
+<%- include('partials/header') %>
+<div class="wrap sec-sm dealer-auth">
+  <div class="da-info">
+    <div class="eyebrow">DEALER PROGRAMME</div>
+    <h1 class="h1">Become an IT Paradise dealer</h1>
+    <p class="muted">Registered dealers and resellers get special dealer pricing, can order online and track every order and invoice in one place.</p>
+    <ul class="ticks"><li><%- icon('check', 16) %> Dealer prices on every product</li><li><%- icon('check', 16) %> Add to cart &amp; place orders 24×7</li><li><%- icon('check', 16) %> Order status, invoices &amp; dues online</li><li><%- icon('check', 16) %> Dealer catalogue PDF with your prices</li></ul>
+    <p class="muted small">New registrations are approved by our team (usually same day). You will get a WhatsApp message once approved.</p>
+  </div>
+  <div class="card da-box">
+    <div class="pills da-tabs"><a href="/dealer/login" class="<%= tab === 'login' ? 'on' : '' %>">Login</a><a href="/dealer/login?tab=register" class="<%= tab === 'register' ? 'on' : '' %>">Register</a></div>
+    <% if (err) { %><p class="merr"><%= err %></p><% } %>
+    <% if (tab === 'login') { %>
+    <form method="post" action="/dealer/login" class="qform">
+      <input type="hidden" name="next" value="<%= typeof query !== 'undefined' && query.next ? query.next : '' %>">
+      <label>Email or mobile<input name="email" required autocomplete="username"></label>
+      <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+      <button class="btn btn-primary btn-block"><%- icon('user', 16) %> Login</button>
+      <p class="muted small center">Forgot password? WhatsApp us and we will reset it.</p>
+    </form>
+    <% } else { %>
+    <form method="post" action="/dealer/register" class="qform">
+      <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off">
+      <label>Firm / shop name *<input name="firm" required value="<%= form.firm || '' %>"></label>
+      <div class="g2"><label>Your name *<input name="name" required value="<%= form.name || '' %>"></label><label>Mobile *<input name="phone" required inputmode="tel" value="<%= form.phone || '' %>"></label></div>
+      <div class="g2"><label>Email *<input name="email" type="email" required value="<%= form.email || '' %>"></label><label>GSTIN<input name="gstin" value="<%= form.gstin || '' %>" placeholder="08XXXXX…"></label></div>
+      <div class="g2"><label>City<input name="city" value="<%= form.city || '' %>"></label><label>Password *<input name="password" type="password" minlength="6" required></label></div>
+      <label>Address<input name="address" value="<%= form.address || '' %>"></label>
+      <button class="btn btn-primary btn-block">Register as dealer</button>
+    </form>
+    <% } %>
+  </div>
+</div>
+<%- include('partials/footer') %>

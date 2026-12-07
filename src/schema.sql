@@ -252,3 +252,92 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS site_id INT;
 ALTER TABLE stock_moves ADD COLUMN IF NOT EXISTS reason TEXT;
 ALTER TABLE followups ADD COLUMN IF NOT EXISTS escalated BOOLEAN DEFAULT FALSE;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS escalated BOOLEAN DEFAULT FALSE;
+
+-- ===== v3: client feedback round 2 =====
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS code TEXT;
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS intro TEXT;
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS banner_id INT;
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS video_id INT;
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS video_url TEXT;
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS subtype_codes JSONB DEFAULT '{}';
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS image_id INT;
+ALTER TABLE brands ADD COLUMN IF NOT EXISTS slug TEXT;
+ALTER TABLE brands ADD COLUMN IF NOT EXISTS about TEXT;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS dealer_price NUMERIC DEFAULT 0;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS datasheet_id INT;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS feature_code TEXT;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS unit TEXT DEFAULT 'Nos';
+ALTER TABLE banners ADD COLUMN IF NOT EXISTS video_id INT;
+ALTER TABLE banners ADD COLUMN IF NOT EXISTS video_url TEXT;
+ALTER TABLE banners ADD COLUMN IF NOT EXISTS category_id INT;
+ALTER TABLE banners ADD COLUMN IF NOT EXISTS mobile_image_id INT;
+ALTER TABLE banners ADD COLUMN IF NOT EXISTS button TEXT;
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id SERIAL PRIMARY KEY, author TEXT NOT NULL, rating INT DEFAULT 5, text TEXT, review_date TEXT, photo_url TEXT,
+  source TEXT DEFAULT 'google', ext_id TEXT UNIQUE, show BOOLEAN DEFAULT TRUE, sort INT DEFAULT 0, created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS dealers (
+  id SERIAL PRIMARY KEY, firm TEXT NOT NULL, name TEXT, phone TEXT, email TEXT UNIQUE, password_hash TEXT NOT NULL,
+  gstin TEXT, city TEXT, address TEXT, status TEXT DEFAULT 'pending' CHECK (status IN ('pending','approved','blocked')),
+  customer_id INT REFERENCES customers(id), payment_terms TEXT DEFAULT '100% advance', notes TEXT,
+  last_login TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now()
+);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS dealer_id INT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS source TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS dealer_id INT;
+
+-- Company (party) master + locations
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS contact_person TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS state TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS pincode TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS tally_name TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS ledger_group TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS pan TEXT;
+ALTER TABLE customer_sites ADD COLUMN IF NOT EXISTS gstin TEXT;
+ALTER TABLE customer_sites ADD COLUMN IF NOT EXISTS state TEXT;
+ALTER TABLE customer_sites ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE customer_sites ADD COLUMN IF NOT EXISTS is_billing BOOLEAN DEFAULT FALSE;
+
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS site_id INT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS party_address TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS reference TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contact_person TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contact_phone TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS subject TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS doc_type TEXT DEFAULT 'tax_invoice';
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS supply_type TEXT DEFAULT 'goods';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS site_id INT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS reference TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS contact_person TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS doc_type TEXT DEFAULT 'tax_invoice';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS supply_type TEXT DEFAULT 'goods';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS site_id INT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS reference TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS tally_synced_at TIMESTAMPTZ;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS tally_error TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS tally_synced_at TIMESTAMPTZ;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS tally_error TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS site_id INT;
+
+-- Technician job time tracking
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS travel_started_at TIMESTAMPTZ;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS work_started_at TIMESTAMPTZ;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS work_ended_at TIMESTAMPTZ;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS work_minutes INT;
+CREATE OR REPLACE FUNCTION itp_job_time() RETURNS trigger AS $fn$
+BEGIN
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NEW.status = 'on_the_way' AND NEW.travel_started_at IS NULL THEN NEW.travel_started_at := now(); END IF;
+    IF NEW.status IN ('in_progress','diagnosing','repairing') AND NEW.work_started_at IS NULL THEN NEW.work_started_at := now(); END IF;
+    IF NEW.status IN ('completed','ready','delivered','closed') AND NEW.work_ended_at IS NULL THEN
+      IF NEW.work_started_at IS NULL THEN NEW.work_started_at := coalesce(NEW.travel_started_at, now()); END IF;
+      NEW.work_ended_at := now();
+      NEW.work_minutes := GREATEST(1, ceil(extract(epoch FROM now() - NEW.work_started_at) / 60))::int;
+    END IF;
+  END IF;
+  RETURN NEW;
+END $fn$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS itp_job_time_t ON jobs;
+CREATE TRIGGER itp_job_time_t BEFORE UPDATE ON jobs FOR EACH ROW EXECUTE FUNCTION itp_job_time();

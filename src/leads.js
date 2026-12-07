@@ -94,7 +94,8 @@ async function captureLead(d) {
   }
 
   // Customer link / create
-  let customer = phone ? await one(`SELECT * FROM customers WHERE right(regexp_replace(coalesce(phone,''),'\\D','','g'),10)=$1 LIMIT 1`, [last10(phone)]) : null;
+  let customer = d.customer_id ? await one('SELECT * FROM customers WHERE id=$1', [+d.customer_id]) : null;
+  if (!customer) customer = phone ? await one(`SELECT * FROM customers WHERE right(regexp_replace(coalesce(phone,''),'\\D','','g'),10)=$1 LIMIT 1`, [last10(phone)]) : null;
   if (!customer && email) customer = await one('SELECT * FROM customers WHERE lower(email)=$1 LIMIT 1', [email]);
   if (!customer) {
     customer = await one('INSERT INTO customers(name,company,phone,email,city) VALUES($1,$2,$3,$4,$5) RETURNING *',
@@ -114,10 +115,10 @@ async function captureLead(d) {
   const score = scoreLead({ ...d, source });
   const priority = score >= 75 ? 'hot' : score >= 50 ? 'warm' : 'cold';
   const lead = await one(`INSERT INTO leads(customer_id,name,company,phone,email,city,need,category,product_id,quantity,budget,source,source_detail,
-     owner_id,score,priority,value,external_id,next_followup_at,utm,page_url,referrer) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, now() + interval '30 minutes',$19,$20,$21) RETURNING *`,
-    [customer.id, d.name || customer.name || 'Unknown', d.company || null, phone || null, email, d.city || null, d.need || null, category,
+     owner_id,score,priority,value,external_id,next_followup_at,utm,page_url,referrer,site_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, now() + interval '30 minutes',$19,$20,$21,$22) RETURNING *`,
+    [customer.id, d.name || customer.contact_person || customer.name || 'Unknown', d.company || customer.company || null, phone || null, email, d.city || null, d.need || null, category,
       d.product_id || null, d.quantity || null, d.budget || null, source, d.source_detail || null, owner, score, priority, +d.value || 0,
-      d.external_id ? String(d.external_id) : null, cleanUtm(d.utm), d.page_url ? String(d.page_url).slice(0, 500) : null, d.referrer ? String(d.referrer).slice(0, 500) : null]);
+      d.external_id ? String(d.external_id) : null, cleanUtm(d.utm), d.page_url ? String(d.page_url).slice(0, 500) : null, d.referrer ? String(d.referrer).slice(0, 500) : null, d.site_id || null]);
 
   const u = cleanUtm(d.utm);
   await addActivity(lead.id, 'system', `Lead from ${SOURCE_LABEL[source] || source}${d.source_detail ? ' · ' + d.source_detail : ''}${u.utm_source ? ` · campaign: ${u.utm_source}/${u.utm_medium || '-'}/${u.utm_campaign || '-'}` : ''}${d.page_url ? ' · page: ' + String(d.page_url).replace(/^https?:\/\/[^/]+/, '') : ''}`, d.userId, { source, utm: u });

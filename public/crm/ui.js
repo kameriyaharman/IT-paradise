@@ -203,3 +203,49 @@ export function Bars({ data, h: hh = 180 }) { // data: [{label, parts:[{v,c,n}]}
   return html`<div class="bars" style=${{ height: hh + 'px' }}>${data.map(d => html`<div class="bar" style=${{ width: w + '%' }}>
     <div class="stack" title=${d.parts.map(p => `${p.n}: ${inr(p.v)}`).join('\n')}>${d.parts.map(p => html`<i style=${{ height: (p.v / max * (hh - 26)) + 'px', background: p.c }}></i>`)}</div><small>${d.label}</small></div>`)}</div>`;
 }
+
+// ---- Company (party) master picker — used in quotation, order, invoice, lead, ticket ----
+// value = { customer, site } ; onChange({ customer, site })
+export const STATES_IN = ['Rajasthan', 'Gujarat', 'Madhya Pradesh', 'Maharashtra', 'Delhi', 'Haryana', 'Uttar Pradesh', 'Punjab', 'Karnataka', 'Tamil Nadu', 'Telangana', 'Andhra Pradesh', 'West Bengal', 'Bihar', 'Odisha', 'Kerala', 'Chhattisgarh', 'Jharkhand', 'Uttarakhand', 'Himachal Pradesh', 'Goa', 'Assam', 'Jammu & Kashmir', 'Chandigarh'];
+export function PartyForm({ init, onSaved, onClose }) {
+  const [v, bind] = useForm({ state: 'Rajasthan', ...init });
+  const save = async () => {
+    if (!v.company && !v.name) return toast('Company or contact name required', 'err');
+    const c = await run(() => api('customers', { body: { ...v, name: v.contact_person || v.name || v.company } }));
+    if (c.existing) toast('Company already exists — selected it', 'warn'); else toast('Company master created');
+    onSaved(c);
+  };
+  return html`<${Modal} title="New company / party master" onClose=${onClose} foot=${html`<${Btn} kind="ghost" onClick=${onClose}>Cancel</${Btn}><${Btn} onClick=${save}>Save master</${Btn}>`}>
+    <div class="form2"><${F} l="Company / party name *" full><input ...${bind('company')} placeholder="ABC Textiles Pvt Ltd"/></${F}>
+    <${F} l="Contact person"><input ...${bind('contact_person')}/></${F}><${F} l="Mobile"><input ...${bind('phone')} inputmode="tel"/></${F}>
+    <${F} l="Email"><input ...${bind('email')}/></${F}><${F} l="GSTIN"><input ...${bind('gstin')} onInput=${(e) => bind('gstin').onInput({ target: { value: e.target.value.toUpperCase() } })}/></${F}>
+    <${F} l="Billing address" full><input ...${bind('address')}/></${F}><${F} l="City"><input ...${bind('city')}/></${F}>
+    <${F} l="State"><select ...${bind('state')}>${STATES_IN.map(s => html`<option>${s}</option>`)}</select></${F}><${F} l="PIN"><input ...${bind('pincode')}/></${F}>
+    <${F} l="Type"><select ...${bind('type')}><option value="business">Business</option><option value="retail">Retail</option><option value="school">School</option><option value="factory">Factory</option><option value="hospital">Hospital</option><option value="government">Government</option><option value="dealer">Dealer</option></select></${F}></div><//>`;
+}
+export function SiteForm({ customerId, onSaved, onClose }) {
+  const [v, bind] = useForm({});
+  return html`<${Modal} title="Add location / branch" onClose=${onClose} foot=${html`<${Btn} onClick=${async () => { if (!v.name) return toast('Location name required', 'err'); const s = await run(() => api(`customers/${customerId}/sites`, { body: v }), 'Location added'); onSaved(s); }}>Save location</${Btn}>`}>
+    <div class="form2"><${F} l="Location name *"><input ...${bind('name')} placeholder="Unit 2 / Head office / Branch"/></${F}><${F} l="City"><input ...${bind('city')}/></${F}>
+    <${F} l="Address" full><input ...${bind('address')}/></${F}><${F} l="Contact person"><input ...${bind('contact')}/></${F}><${F} l="Mobile"><input ...${bind('phone')}/></${F}>
+    <${F} l="GSTIN (if different)"><input ...${bind('gstin')}/></${F}><${F} l="State"><select ...${bind('state')}><option value="">Same as company</option>${STATES_IN.map(s => html`<option>${s}</option>`)}</select></${F}></div><//>`;
+}
+export function CustomerPicker({ value, onChange, disabled, label = 'Company / party' }) {
+  const cust = value && value.customer; const site = value && value.site;
+  const [q, setQ] = useState(''); const [list, setList] = useState([]); const [open, setOpen] = useState(false);
+  const [nw, setNw] = useState(false); const [ns, setNs] = useState(false); const [sites, setSites] = useState([]);
+  useEffect(() => { if (!open) return; const t = setTimeout(() => api('customers/lookup?q=' + encodeURIComponent(q)).then(setList).catch(() => { }), 200); return () => clearTimeout(t); }, [q, open]);
+  useEffect(() => { if (cust && cust.id) { if (cust.sites) setSites(cust.sites); else api(`customers/${cust.id}/sites`).then(setSites).catch(() => { }); } else setSites([]); }, [cust && cust.id]);
+  const pick = (c) => { onChange({ customer: c, site: null }); setOpen(false); setQ(''); };
+  if (cust && cust.id) return html`<div class="ppick sel-ed"><div class="cp-main"><small class="muted">${label}</small><b>${cust.company || cust.name}</b>
+      <small>${[cust.company && cust.name !== cust.company ? cust.name : cust.contact_person, cust.phone && '+' + cust.phone, cust.city, cust.gstin && 'GSTIN ' + cust.gstin].filter(Boolean).join(' · ')}</small></div>
+    <div class="cp-site"><small class="muted">Location</small><select disabled=${disabled} value=${site ? site.id : ''} onChange=${(e) => { if (e.target.value === '__new') return setNs(true); onChange({ customer: cust, site: sites.find(s => s.id === +e.target.value) || null }); }}>
+      <option value="">Main / billing address</option>${sites.map(s => html`<option value=${s.id}>${s.name}${s.city ? ' — ' + s.city : ''}</option>`)}<option value="__new">+ Add location…</option></select></div>
+    ${!disabled && html`<button class="btn b-ghost sm" onClick=${() => onChange({ customer: null, site: null })}>Change</button>`}
+    ${ns && html`<${SiteForm} customerId=${cust.id} onClose=${() => setNs(false)} onSaved=${(s) => { setSites([...sites, s]); setNs(false); onChange({ customer: cust, site: s }); }}/>`}</div>`;
+  return html`<div class="ppick"><div class="picker grow"><div class="srch"><${Ic} n="search" s=${16}/><input placeholder="Search company / party master (name, mobile, GSTIN)…" value=${q} onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 200)} onInput=${(e) => setQ(e.target.value)}/></div>
+    ${open && html`<div class="pick-list">${list.map(c => html`<button onMouseDown=${() => pick(c)}><span>${c.company || c.name}<small>${[c.company && c.name !== c.company ? c.name : c.contact_person, c.city, c.phone && '+' + c.phone].filter(Boolean).join(' · ')}</small></span>${c.sites && c.sites.length ? html`<span class="r"><small>${c.sites.length} location${c.sites.length > 1 ? 's' : ''}</small></span>` : ''}</button>`)}
+      <button onMouseDown=${() => { setNw(true); setOpen(false); }}><span class="t-blue">+ Create new company master${q ? ' “' + q + '”' : ''}</span></button></div>`}</div>
+    <${Btn} kind="ghost" icon="plus" onClick=${() => setNw(true)}>New master</${Btn}>
+    ${nw && html`<${PartyForm} init=${{ company: q }} onClose=${() => setNw(false)} onSaved=${(c) => { setNw(false); pick(c); }}/>`}</div>`;
+}

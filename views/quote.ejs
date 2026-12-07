@@ -1,14 +1,27 @@
 <%- include('partials/header') %>
 <div class="wrap sec-sm">
-  <nav class="crumbs"><a href="/">Home</a> <%- icon('right', 12) %> <span>My quote list</span></nav>
-  <div class="eyebrow">GET ONE COMBINED QUOTATION</div>
-  <h1 class="h1">My quote list</h1>
-  <p class="muted">Add all the products you need, set quantities and send — we reply on WhatsApp with one quotation (with installation) within 30 minutes.</p>
+  <nav class="crumbs"><a href="/">Home</a> <%- icon('right', 12) %> <span><%= dealer ? 'My cart' : 'My quote list' %></span></nav>
+  <div class="eyebrow"><%= dealer ? 'DEALER ORDER · ' + dealer.firm.toUpperCase() : 'GET ONE COMBINED QUOTATION' %></div>
+  <h1 class="h1"><%= dealer ? 'My cart' : 'My quote list' %></h1>
+  <p class="muted"><%= dealer ? 'Dealer prices are applied. Review quantities and place your order — it goes straight to our sales team and you can track it in your dealer dashboard.' : 'Add all the products you need, set quantities and send — we reply on WhatsApp with one quotation (with installation) within 30 minutes.' %></p>
   <div class="qlist-grid">
     <div>
-      <div class="card qlist" id="qlist"><div class="empty-q"><%- icon('cart', 40) %><h3>Your quote list is empty</h3><p class="muted">Browse products and tap “Add to quote”.</p><a href="/products" class="btn btn-primary"><%- icon('arrow', 16) %> Browse products</a></div></div>
-      <p class="mt"><a href="/products" class="btn btn-outline"><%- icon('plus', 16) %> Add more products</a></p>
+      <div class="card qlist" id="qlist"><div class="empty-q"><%- icon('cart', 40) %><h3><%= dealer ? 'Your cart is empty' : 'Your quote list is empty' %></h3><p class="muted">Browse products and tap “<%= dealer ? 'Add to cart' : 'Add to quote' %>”.</p><a href="/categories" class="btn btn-primary"><%- icon('arrow', 16) %> Browse products</a></div></div>
+      <p class="mt"><a href="/categories" class="btn btn-outline"><%- icon('plus', 16) %> Add more products</a></p>
     </div>
+    <% if (dealer) { %>
+    <form class="card qform qsend" id="qsend" data-dealer>
+      <h3>Order summary</h3>
+      <div class="dl-firm"><b><%= dealer.firm %></b><small><%= [dealer.city, dealer.gstin && 'GSTIN ' + dealer.gstin].filter(Boolean).join(' · ') %></small></div>
+      <div class="qtot"><span>Sub total (dealer price)</span><b id="qEst">₹0</b><small>+ GST as applicable</small></div>
+      <div class="qtot sm"><span>Estimated GST</span><b id="qGst">₹0</b></div>
+      <div class="qtot big"><span>Estimated total</span><b id="qGrand">₹0</b></div>
+      <label>Order note / delivery instructions<input name="note" placeholder="Transport, delivery address, urgency…"></label>
+      <p class="muted small">Payment terms: <b><%= dealer.payment_terms || '100% advance' %></b></p>
+      <button class="btn btn-primary btn-block"><%- icon('check', 16) %> Place order</button>
+      <p class="merr" hidden></p>
+    </form>
+    <% } else { %>
     <form class="card qform qsend" id="qsend" data-quote>
       <h3>Your details</h3>
       <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off">
@@ -20,8 +33,10 @@
       <div class="qtot"><span>Estimated total</span><b id="qEst">₹0</b><small>+ GST · final price in quotation</small></div>
       <button class="btn btn-primary btn-block"><%- icon('quote', 16) %> Get quote for all products</button>
       <p class="mnote"><%- icon('wa', 14) %> We reply on WhatsApp within 30 minutes</p>
+      <% if (dealerEnabled) { %><p class="muted small center">Are you a dealer? <a class="t-link" href="/dealer/login?next=/quote">Login for dealer prices</a></p><% } %>
       <p class="merr" hidden></p>
     </form>
+    <% } %>
   </div>
 </div>
 <%- include('partials/footer') %>

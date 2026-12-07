@@ -77,7 +77,8 @@ r.get('/attendance', OWNER, h(async (req, res) => {
   res.json(rows);
 }));
 r.get('/customers/:id/sites', OS, h(async (req, res) => res.json(await q('SELECT * FROM customer_sites WHERE customer_id=$1 ORDER BY id', [req.params.id]))));
-r.post('/customers/:id/sites', OS, h(async (req, res) => { const d = req.body; res.json(await one('INSERT INTO customer_sites(customer_id,name,address,city,contact,phone) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [req.params.id, d.name, d.address, d.city, d.contact, normPhone(d.phone) || null])); }));
+r.post('/customers/:id/sites', OS, h(async (req, res) => { const d = req.body; res.json(await one('INSERT INTO customer_sites(customer_id,name,address,city,contact,phone,gstin,state,email) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *', [req.params.id, d.name, d.address, d.city, d.contact, normPhone(d.phone) || null, d.gstin || null, d.state || null, d.email || null])); }));
+r.patch('/customers/:id/sites/:sid', OS, h(async (req, res) => { const d = req.body; res.json(await one('UPDATE customer_sites SET name=coalesce($3,name), address=coalesce($4,address), city=coalesce($5,city), contact=coalesce($6,contact), phone=coalesce($7,phone), gstin=coalesce($8,gstin), state=coalesce($9,state), email=coalesce($10,email) WHERE id=$1 AND customer_id=$2 RETURNING *', [req.params.sid, req.params.id, d.name, d.address, d.city, d.contact, d.phone ? normPhone(d.phone) : null, d.gstin, d.state, d.email])); }));
 r.delete('/customers/:id/sites/:sid', OS, h(async (req, res) => { await q('DELETE FROM customer_sites WHERE id=$1 AND customer_id=$2', [req.params.sid, req.params.id]); res.json({ ok: true }); }));
 
 // ---------- Notifications ----------
@@ -279,15 +280,25 @@ r.get('/customers', OS, h(async (req, res) => {
   const own = req.user.role === 'sales' ? `AND (EXISTS (SELECT 1 FROM leads l WHERE l.customer_id=c.id AND l.owner_id=${req.user.id}) OR EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=c.id AND o.user_id=${req.user.id}))` : '';
   res.json(await q(`SELECT c.*, (SELECT coalesce(sum(total),0) FROM orders o WHERE o.customer_id=c.id AND o.status<>'cancelled') business,
     (SELECT coalesce(sum(total-paid),0) FROM invoices i WHERE i.customer_id=c.id) due
-    FROM customers c WHERE (c.name ILIKE $1 OR c.phone ILIKE $1 OR c.company ILIKE $1) ${own} ORDER BY c.id DESC LIMIT 300`, [s]));
+    FROM customers c WHERE (c.name ILIKE $1 OR c.phone ILIKE $1 OR c.company ILIKE $1 OR c.contact_person ILIKE $1) ${own} ORDER BY c.id DESC LIMIT 300`, [s]));
+}));
+r.get('/customers/lookup', OS, h(async (req, res) => {
+  const s = `%${(req.query.q || '').trim()}%`;
+  const rows = await q(`SELECT c.id,c.name,c.company,c.contact_person,c.phone,c.email,c.city,c.state,c.address,c.gstin,
+    (SELECT json_agg(json_build_object('id',x.id,'name',x.name,'city',x.city,'address',x.address,'contact',x.contact,'phone',x.phone,'gstin',x.gstin) ORDER BY x.id) FROM customer_sites x WHERE x.customer_id=c.id) sites
+    FROM customers c WHERE c.company ILIKE $1 OR c.name ILIKE $1 OR c.phone ILIKE $1 OR c.contact_person ILIKE $1 OR c.gstin ILIKE $1 ORDER BY (c.company ILIKE $2) DESC, coalesce(c.company,c.name) LIMIT 20`, [s, (req.query.q || '').trim() + '%']);
+  res.json(rows);
 }));
 r.post('/customers', OS, h(async (req, res) => {
   const d = req.body;
-  res.json(await one('INSERT INTO customers(name,company,phone,email,city,address,gstin,type) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',
-    [d.name, d.company, normPhone(d.phone) || null, d.email, d.city, d.address, d.gstin, d.type || 'retail']));
+  if (!d.name && !d.company) return res.status(400).json({ error: 'Company or contact name required' });
+  const ph = normPhone(d.phone);
+  if (ph) { const ex = await one(`SELECT * FROM customers WHERE right(regexp_replace(coalesce(phone,''),'\\D','','g'),10)=$1 AND lower(coalesce(company,name))=lower($2) LIMIT 1`, [ph.slice(-10), d.company || d.name]); if (ex) return res.json({ ...ex, existing: true }); }
+  res.json(await one('INSERT INTO customers(name,company,phone,email,city,address,gstin,type,contact_person,state,pincode,pan) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *',
+    [d.name || d.contact_person || d.company, d.company || null, ph || null, d.email, d.city, d.address, d.gstin, d.type || (d.company ? 'business' : 'retail'), d.contact_person || null, d.state || null, d.pincode || null, d.pan || null]));
 }));
 r.patch('/customers/:id', OS, h(async (req, res) => {
-  const d = req.body; const f = ['name', 'company', 'phone', 'email', 'city', 'address', 'gstin', 'type'];
+  const d = req.body; const f = ['name', 'company', 'phone', 'email', 'city', 'address', 'gstin', 'type', 'contact_person', 'state', 'pincode', 'pan', 'tally_name'];
   const set = [], p = [req.params.id];
   for (const k of f) if (k in d) { p.push(k === 'phone' ? normPhone(d[k]) : d[k]); set.push(`${k}=?`); }
   res.json(set.length ? await one(`UPDATE customers SET ${set.join(',')} WHERE id=$1 RETURNING *`, p) : {});
@@ -328,7 +339,7 @@ r.delete('/quote-templates/:id', OWNER, h(async (req, res) => { await q('DELETE 
 
 r.get('/quotations', OS, h(async (req, res) => {
   const own = req.user.role === 'sales' ? `WHERE qt.user_id=${req.user.id}` : '';
-  res.json(await q(`SELECT qt.*, c.name cname, c.company, u.name uname FROM quotations qt LEFT JOIN customers c ON c.id=qt.customer_id LEFT JOIN users u ON u.id=qt.user_id ${own} ORDER BY qt.id DESC LIMIT 300`));
+  res.json(await q(`SELECT qt.*, coalesce(c.company,c.name) cname, CASE WHEN c.company IS NOT NULL THEN c.name END company, u.name uname FROM quotations qt LEFT JOIN customers c ON c.id=qt.customer_id LEFT JOIN users u ON u.id=qt.user_id ${own} ORDER BY qt.id DESC LIMIT 300`));
 }));
 async function quoteChecked(req, id) {
   const qt = await one('SELECT * FROM quotations WHERE id=$1', [id]);
@@ -340,6 +351,7 @@ r.get('/quotations/:id', OS, h(async (req, res) => {
   const qt = await quoteChecked(req, req.params.id);
   const items = await q(`SELECT qi.*, p.stock, p.reserved, p.art, p.image_ids FROM quotation_items qi LEFT JOIN products p ON p.id=qi.product_id WHERE quotation_id=$1 ORDER BY qi.id`, [qt.id]);
   const c = await one('SELECT * FROM customers WHERE id=$1', [qt.customer_id]);
+  if (c) c.sites = await q('SELECT * FROM customer_sites WHERE customer_id=$1 ORDER BY id', [c.id]);
   if (req.user.role !== 'owner') items.forEach(i => delete i.buy_rate);
   res.json({ quotation: req.user.role === 'owner' ? qt : { ...qt, margin: undefined }, items, customer: c, public_url: `${await W.baseUrl()}/q/${qt.token}` });
 }));
@@ -348,7 +360,7 @@ r.post('/quotations', OS, h(async (req, res) => {
   if (!req.body.customer_id && !req.body.lead_id) {
     if (!req.body.customer || !req.body.customer.name) return res.status(400).json({ error: 'Select a lead or customer' });
     const c = req.body.customer;
-    req.body.customer_id = (await one('INSERT INTO customers(name,company,phone,email,city,gstin) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [c.name, c.company, normPhone(c.phone), c.email, c.city, c.gstin])).id;
+    req.body.customer_id = (await one('INSERT INTO customers(name,company,phone,email,city,gstin,contact_person,address) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [c.name, c.company, normPhone(c.phone), c.email, c.city, c.gstin, c.contact_person || null, c.address || null])).id;
   }
   const qt = await W.saveQuotation(req.body, req.user);
   await audit(req, 'create', 'quotation', qt.id);
@@ -377,7 +389,7 @@ r.get('/quotations/:id/pdf', OS, h(async (req, res) => { await quoteChecked(req,
 // ---------- Orders & invoices ----------
 r.get('/orders', OS, h(async (req, res) => {
   const own = req.user.role === 'sales' ? `WHERE o.user_id=${req.user.id}` : '';
-  const rows = await q(`SELECT o.*, c.name cname, t.name tech, i.number inv, i.id inv_id, i.paid,
+  const rows = await q(`SELECT o.*, coalesce(c.company,c.name) cname, t.name tech, i.number inv, i.id inv_id, i.paid, i.doc_type,
      (SELECT string_agg(qty::int || '× ' || description, ', ') FROM order_items WHERE order_id=o.id) items_text
      FROM orders o LEFT JOIN customers c ON c.id=o.customer_id LEFT JOIN users t ON t.id=o.technician_id LEFT JOIN invoices i ON i.order_id=o.id ${own} ORDER BY o.id DESC LIMIT 300`);
   const k = await one(`SELECT count(*)::int n, coalesce(sum(total),0) v, coalesce(avg(total),0) avg FROM orders WHERE status<>'cancelled' AND date_trunc('month',created_at)=date_trunc('month',now()) ${own ? 'AND user_id=' + req.user.id : ''}`);
@@ -386,7 +398,8 @@ r.get('/orders', OS, h(async (req, res) => {
   res.json({ rows, k: { ...k, to_deliver: k2.n, inv_due: k3.n, inv_due_v: k3.v } });
 }));
 r.get('/orders/:id', h(async (req, res) => {
-  const o = await one('SELECT o.*, c.name cname, c.phone cphone, c.address, c.city FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE o.id=$1', [req.params.id]);
+  const o = await one(`SELECT o.*, coalesce(c.company,c.name) cname, c.name contact_name, c.phone cphone, c.address, c.city, cs.name site_name, d.firm dealer_firm FROM orders o LEFT JOIN customers c ON c.id=o.customer_id
+    LEFT JOIN customer_sites cs ON cs.id=o.site_id LEFT JOIN dealers d ON d.id=o.dealer_id WHERE o.id=$1`, [req.params.id]);
   if (!o) return res.status(404).json({ error: 'Not found' });
   if (req.user.role === 'sales' && o.user_id !== req.user.id) return res.status(403).json({ error: 'Not permitted' });
   if (req.user.role === 'tech' && o.technician_id !== req.user.id) return res.status(403).json({ error: 'Not permitted' });
@@ -420,6 +433,16 @@ r.patch('/orders/:id', OS, h(async (req, res) => {
 }));
 r.post('/orders/:id/deliver', OS, h(async (req, res) => res.json(await W.deliverOrder(+req.params.id, req.body.items, req.user))));
 r.post('/orders/:id/install-job', OS, h(async (req, res) => res.json(await W.createInstallJob(+req.params.id))));
+r.patch('/invoices/:id', OS, h(async (req, res) => {
+  const inv = await one('SELECT * FROM invoices WHERE id=$1', [req.params.id]);
+  if (!inv) return res.status(404).json({ error: 'Not found' });
+  const d = req.body;
+  if (d.doc_type === 'bill_of_supply' && +inv.gst > 0) return res.status(400).json({ error: 'This invoice has GST. To make a non-GST bill, create the order with invoice type “Bill of supply (non-GST)” so items are billed at 0% GST.' });
+  if (d.doc_type === 'tax_invoice' && inv.doc_type === 'bill_of_supply' && +inv.gst === 0 && !d.confirm) return res.status(400).json({ error: 'Bill of supply has no GST lines — re-create the order with GST to convert it into a tax invoice.' });
+  const u = await one('UPDATE invoices SET doc_type=coalesce($2,doc_type), supply_type=coalesce($3,supply_type), reference=coalesce($4,reference), site_id=coalesce($5,site_id), tally_synced_at=NULL WHERE id=$1 RETURNING *', [inv.id, d.doc_type || null, d.supply_type || null, d.reference == null ? null : d.reference, d.site_id || null]);
+  await audit(req, 'update', 'invoice', inv.id, d);
+  res.json(u);
+}));
 r.get('/invoices/:id/pdf', h(async (req, res) => {
   if (req.user.role === 'tech') { const ok = await one('SELECT 1 FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=$1 AND o.technician_id=$2', [req.params.id, req.user.id]); if (!ok) return res.status(403).end(); }
   await pdf.invoicePdf(res, req.params.id);
@@ -754,7 +777,7 @@ r.get('/reports/:type', OWNER, h(async (req, res) => {
       out.rows = await q(`SELECT p.name product, p.sku, c.name category, p.stock, p.reserved, p.stock-p.reserved available, p.min_stock, p.buy_price, p.price, (p.stock*p.buy_price)::float stock_value FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY stock_value DESC`);
       break;
     case 'service':
-      out.rows = await q(`SELECT j.number, j.kind, c.name customer, j.issue, j.coverage, u.name technician, j.status, j.created_at, j.completed_at, round((extract(epoch FROM j.completed_at-j.created_at)/3600)::numeric,1)::float hours FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id LEFT JOIN users u ON u.id=j.technician_id WHERE j.created_at::date BETWEEN $1 AND $2 ORDER BY j.id DESC`, P);
+      out.rows = await q(`SELECT j.number, j.kind, c.name customer, j.issue, j.coverage, u.name technician, j.status, j.created_at, j.travel_started_at, j.work_started_at, j.completed_at, j.work_minutes, round((extract(epoch FROM j.work_started_at-j.travel_started_at)/60)::numeric)::int travel_minutes, round((extract(epoch FROM j.completed_at-j.created_at)/3600)::numeric,1)::float hours_to_close FROM jobs j LEFT JOIN customers c ON c.id=j.customer_id LEFT JOIN users u ON u.id=j.technician_id WHERE j.created_at::date BETWEEN $1 AND $2 ORDER BY j.id DESC`, P);
       out.amc = await q(`SELECT a.number, c.name customer, a.title, a.start_date, a.end_date, a.amount, a.status FROM amcs a LEFT JOIN customers c ON c.id=a.customer_id ORDER BY a.end_date`);
       break;
     case 'team':
@@ -763,6 +786,8 @@ r.get('/reports/:type', OWNER, h(async (req, res) => {
         (SELECT coalesce(sum(total),0) FROM orders o WHERE o.user_id=u.id AND o.status<>'cancelled' AND o.created_at::date BETWEEN $1 AND $2)::float sales,
         (SELECT count(*)::int FROM activities a WHERE a.user_id=u.id AND a.type IN ('call','whatsapp','visit') AND a.created_at::date BETWEEN $1 AND $2)::int followup_activities,
         (SELECT count(*)::int FROM jobs j WHERE j.technician_id=u.id AND j.completed_at::date BETWEEN $1 AND $2)::int jobs_completed,
+        (SELECT round(avg(j.work_minutes))::int FROM jobs j WHERE j.technician_id=u.id AND j.work_minutes IS NOT NULL AND j.completed_at::date BETWEEN $1 AND $2) avg_job_minutes,
+        (SELECT coalesce(sum(j.work_minutes),0)::int FROM jobs j WHERE j.technician_id=u.id AND j.completed_at::date BETWEEN $1 AND $2) total_job_minutes,
         (SELECT count(*)::int FROM attendance a WHERE a.user_id=u.id AND a.day BETWEEN $1 AND $2)::int days_present FROM users u WHERE u.role<>'owner' ORDER BY sales DESC`, P);
       break;
     case 'summary':

@@ -27,12 +27,14 @@ function computeTotals(items, discount = 0) {
 async function saveQuotation(data, user) {
   const s = await getSettings();
   const items = (data.items || []).filter(i => i.description || i.product_id);
+  const nonGst = data.doc_type === 'bill_of_supply';
   for (const i of items) {
     if (i.product_id) {
       const p = await one('SELECT name,price,buy_price,gst_rate FROM products WHERE id=$1', [i.product_id]);
       if (p) { i.description = i.description || p.name; i.buy_rate = +p.buy_price || 0; if (i.gst_rate == null) i.gst_rate = +p.gst_rate; if (i.rate == null || i.rate === '') i.rate = +p.price; }
     }
   }
+  if (nonGst) items.forEach(i => { i.gst_rate = 0; });
   const t = computeTotals(items, data.discount);
   // Discount / margin control: sales users above the limit need owner approval
   const maxDisc = +(s.max_discount_pct || 10);
@@ -63,6 +65,9 @@ async function saveQuotation(data, user) {
           t.subtotal, t.discount, t.gst, t.total, t.margin, needsApproval ? 'pending_approval' : 'draft', crypto.randomBytes(9).toString('hex')]);
     }
     const sd = await getSettings();
+    const X = (k) => (k in data ? (data[k] === '' ? null : data[k]) : qt[k]);
+    await c.q(`UPDATE quotations SET site_id=$2, party_address=$3, reference=$4, contact_person=$5, contact_phone=$6, subject=$7, doc_type=coalesce($8,'tax_invoice'), supply_type=coalesce($9,'goods') WHERE id=$1`,
+      [qt.id, X('site_id') || null, X('party_address'), X('reference'), X('contact_person'), X('contact_phone'), X('subject'), X('doc_type'), X('supply_type')]);
     await c.q('UPDATE quotations SET terms=$2, delivery_terms=$3 WHERE id=$1', [qt.id, data.terms != null ? data.terms : (qt.terms || sd.quote_terms || null), data.delivery_terms != null ? data.delivery_terms : (qt.delivery_terms || sd.delivery_terms || null)]);
     for (const i of items)
       await c.q('INSERT INTO quotation_items(quotation_id,product_id,description,qty,rate,buy_rate,gst_rate,amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
@@ -108,9 +113,9 @@ async function convertToOrder(qid, user) {
   const advance = Math.round(qt.total * pct / 100);
   const order = await tx(async (c) => {
     const number = await nextNumber('SO');
-    const o = await c.one(`INSERT INTO orders(number,quotation_id,lead_id,customer_id,user_id,subtotal,discount,gst,total,margin,advance_required,status)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-      [number, qid, qt.lead_id, qt.customer_id, qt.user_id || user.id, qt.subtotal, qt.discount, qt.gst, qt.total, qt.margin, advance, advance > 0 ? 'waiting_payment' : 'confirmed']);
+    const o = await c.one(`INSERT INTO orders(number,quotation_id,lead_id,customer_id,user_id,subtotal,discount,gst,total,margin,advance_required,status,site_id,reference,contact_person)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+      [number, qid, qt.lead_id, qt.customer_id, qt.user_id || user.id, qt.subtotal, qt.discount, qt.gst, qt.total, qt.margin, advance, advance > 0 ? 'waiting_payment' : 'confirmed', qt.site_id, qt.reference, qt.contact_person]);
     for (const i of items) {
       await c.q('INSERT INTO order_items(order_id,product_id,description,qty,rate,buy_rate,gst_rate,amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
         [o.id, i.product_id, i.description, i.qty, i.rate, i.buy_rate, i.gst_rate, i.amount]);
@@ -119,9 +124,10 @@ async function convertToOrder(qid, user) {
     await c.q(`UPDATE quotations SET status='converted' WHERE id=$1`, [qid]);
     if (qt.lead_id) await c.q(`UPDATE leads SET stage='won', updated_at=now() WHERE id=$1`, [qt.lead_id]);
     // GST invoice
-    const invNo = await nextNumber('GST', { offset: 1000 });
-    await c.q('INSERT INTO invoices(number,order_id,customer_id,due_date,subtotal,gst,total) VALUES($1,$2,$3,CURRENT_DATE + 7,$4,$5,$6)',
-      [invNo, o.id, qt.customer_id, qt.subtotal - qt.discount, qt.gst, qt.total]);
+    const bos = qt.doc_type === 'bill_of_supply';
+    const invNo = bos ? await nextNumber((await getSettings()).bos_prefix || 'BOS', { offset: 0 }) : await nextNumber('GST', { offset: 1000 });
+    await c.q('INSERT INTO invoices(number,order_id,customer_id,due_date,subtotal,gst,total,doc_type,supply_type,site_id,reference) VALUES($1,$2,$3,CURRENT_DATE + 7,$4,$5,$6,$7,$8,$9,$10)',
+      [invNo, o.id, qt.customer_id, qt.subtotal - qt.discount, qt.gst, qt.total, qt.doc_type || 'tax_invoice', qt.supply_type || 'goods', qt.site_id, qt.reference]);
     return o;
   });
   await bump('quote_to_order');

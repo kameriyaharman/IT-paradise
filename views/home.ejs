@@ -1,5 +1,5 @@
 <%- include('partials/header') %>
-<section class="hero"><div class="hero-bg" aria-hidden="true"><i></i><i></i><i></i><b></b></div><div class="wrap hero-in">
+<section class="hero" data-edit="/admin#/appearance" data-edit-label="Hero text &amp; style"><div class="hero-bg" aria-hidden="true"><i></i><i></i><i></i><b></b></div><div class="wrap hero-in">
   <div class="hero-copy">
     <div class="eyebrow light"><%= s.hero_eyebrow || 'YOUR TECHNOLOGY. OUR EXPERTISE.' %></div>
     <h1><%= s.hero_title_1 || 'Technology.' %><br><span><%= s.hero_title_2 || 'Integrated.' %></span></h1>
@@ -24,7 +24,7 @@
         <div class="lap-bezel"><i class="cam"></i>
           <div class="lap-screen">
             <div class="boot">
-              <img src="/static/img/logo.svg" width="56" height="56" alt="">
+              <img src="<%= logoUrl %>" width="56" height="56" alt="">
               <b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small>
               <div class="bootbar"><i></i></div>
             </div>
@@ -54,19 +54,37 @@
   </div><% } %>
 </div></section>
 
-<% const S = { banners: () => { %><% if (banners.length) { %><section class="banners wrap"><% banners.forEach(b => { %><a class="banner" href="<%= b.link || '#' %>"><% if (b.image_id) { %><img src="/media/<%= b.image_id %>" alt="<%= b.title %>" loading="lazy"><% } %><div><b><%= b.title %></b><span><%= b.subtitle %></span></div></a><% }) %></section><% } %>
-<% }, categories: () => { %><section class="sec"><div class="wrap">
+<% const S = { banners: () => { %><% if (banners.length) { const heroArt = {'business-computing':'laptop','video-surveillance':'dome','enterprise-networking':'switch','access-attendance':'attendance','power-backup':'ups','print-display':'mfp'}; %>
+<section class="bslider wrap" data-edit="/admin#/banners" data-edit-label="Home banners &amp; videos" aria-roledescription="carousel">
+  <div class="bs-track">
+  <% banners.forEach((b, i) => { const yt = (b.video_url || '').match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/); %>
+    <a class="bs-slide<%= i === 0 ? ' on' : '' %>" href="<%= b.link || (b.cslug ? '/products/' + b.cslug : '#') %>" aria-label="<%= b.title %>">
+      <div class="bs-media">
+        <% if (b.video_id) { %><video muted loop playsinline preload="<%= i === 0 ? 'auto' : 'none' %>" <%- b.image_id ? 'poster="/media/' + b.image_id + '"' : '' %> data-src="/media/<%= b.video_id %>"></video>
+        <% } else if (yt) { %><iframe data-src="https://www.youtube-nocookie.com/embed/<%= yt[1] %>?autoplay=1&mute=1&loop=1&playlist=<%= yt[1] %>&controls=0&modestbranding=1&playsinline=1&rel=0" title="<%= b.title %>" allow="autoplay; encrypted-media" tabindex="-1"></iframe>
+        <% } else if (b.video_url) { %><video muted loop playsinline preload="none" data-src="<%= b.video_url %>"></video>
+        <% } else if (b.image_id) { %><picture><% if (b.mobile_image_id) { %><source media="(max-width:640px)" srcset="/media/<%= b.mobile_image_id %>"><% } %><img src="/media/<%= b.image_id %>" alt="<%= b.title %>" <%- i ? 'loading="lazy"' : '' %>></picture>
+        <% } else { %><div class="bs-art"><%- art(heroArt[b.cslug] || 'laptop') %></div><% } %>
+      </div>
+      <div class="bs-copy"><% if (b.cname) { %><span class="eyebrow light">CATEGORY</span><% } %><b><%= b.title %></b><span><%= b.subtitle %></span><span class="btn btn-primary btn-sm"><%= b.button || 'Explore' %> <%- icon('arrow', 14) %></span></div>
+    </a>
+  <% }) %>
+  </div>
+  <% if (banners.length > 1) { %><button class="bs-nav prev" aria-label="Previous"><%- icon('chevron', 20) %></button><button class="bs-nav next" aria-label="Next"><%- icon('chevron', 20) %></button>
+  <div class="bs-dots"><% banners.forEach((b, i) => { %><button class="<%= i === 0 ? 'on' : '' %>" aria-label="Slide <%= i + 1 %>"></button><% }) %></div><% } %>
+</section><% } %>
+<% }, categories: () => { %><section class="sec" data-edit="/admin#/categories" data-edit-label="Categories"><div class="wrap">
   <div class="eyebrow center">SHOP BY CATEGORY</div>
   <h2 class="h2 center">Everything your home &amp; business needs</h2>
   <div class="cats">
     <% const carts = {'business-computing':'laptop','video-surveillance':'dome','enterprise-networking':'ap','access-attendance':'attendance','power-backup':'ups','print-display':'mfp'}; %>
     <% categories.forEach(c => { %>
-    <a href="/products/<%= c.slug %>" class="cat"><div class="cat-img"><%- art(carts[c.slug]) %></div><b><%= c.name %></b><span><%= c.blurb %></span><small><%= c.count %> products</small></a>
+    <a href="/products/<%= c.slug %>" class="cat"><div class="cat-img"><% if (c.image_id) { %><img src="/media/<%= c.image_id %>" alt="" loading="lazy"><% } else { %><%- art(carts[c.slug]) %><% } %></div><b><%= c.name %></b><span><%= c.blurb %></span><small><%= c.count %> products</small></a>
     <% }) %>
   </div>
 </div></section>
 
-<% }, industries: () => { %><section class="sec sec-sol" id="solutions"><div class="wrap">
+<% }, industries: () => { %><section class="sec sec-sol" id="solutions" data-edit="/admin#/sectors" data-edit-label="Industries &amp; projects"><div class="wrap">
   <div class="eyebrow center">SOLUTIONS</div>
   <h2 class="h2 center">Solutions by Industry &amp; by Project</h2>
   <div class="center"><div class="pills sol-switch" role="tablist"><button class="on" data-sw="ind">By Industry</button><button data-sw="proj">By Project</button></div></div>
@@ -79,7 +97,7 @@
       <div class="proj-btns"><button class="btn btn-primary btn-sm" data-open="enquiry" data-need="1" data-needval="Project: <%= pj.t %>" data-form="Project solution — <%= pj.t %>"><%- icon('quote', 14) %> Get Project Quote</button><% if (pj.link) { %><a class="btn btn-outline btn-sm" href="<%= pj.link %>">Products</a><% } %></div></div>
   <% }) %></div>
 </div></section>
-<% }, best: () => { %><section class="sec sec-tint"><div class="wrap">
+<% }, best: () => { %><section class="sec sec-tint" data-edit="/admin#/products" data-edit-label="Best sellers (★ on product)"><div class="wrap">
   <div class="sec-head">
     <div><div class="eyebrow">BEST SELLERS</div><h2 class="h2">Most enquired products</h2></div>
     <div class="pills" data-filter="best"><button class="on" data-f="">All</button><button data-f="Business Computing">Computing</button><button data-f="Video Surveillance">CCTV</button><button data-f="Enterprise Networking">Networking</button><button data-f="Power Backup">Power</button></div>
@@ -88,6 +106,12 @@
   <div class="center mt"><a href="/products" class="btn btn-outline"><%- icon('arrow', 16) %> View All <%= s.stat_products || '400+' %> products</a></div>
 </div></section>
 
+<% }, reviews: () => { %><% if (reviews.length) { const avg = s.google_rating || (reviews.reduce((a, r) => a + r.rating, 0) / reviews.length).toFixed(1); %><section class="sec sec-reviews" data-edit="/admin#/reviews" data-edit-label="Google reviews"><div class="wrap">
+  <div class="sec-head"><div><div class="eyebrow">CUSTOMER REVIEWS</div><h2 class="h2">What our customers say</h2></div>
+    <div class="g-score"><%- icon('google', 26) %><div><b><%= avg %> <span class="stars"><% for (let i = 1; i <= 5; i++) { %><%- icon('star', 15, i <= Math.round(avg) ? 'on' : '') %><% } %></span></b><small><%= s.google_rating_count ? s.google_rating_count + ' Google reviews' : 'Google reviews' %></small></div><% if (s.review_link) { %><a class="btn btn-sm btn-outline" href="<%= s.review_link %>" target="_blank" rel="noopener">Write a review</a><% } %></div></div>
+  <div class="rv-track"><% reviews.forEach(r => { %><figure class="rv-card"><div class="rv-top"><% if (r.photo_url) { %><img src="<%= r.photo_url %>" alt="" referrerpolicy="no-referrer" loading="lazy"><% } else { %><span class="rv-av"><%= (r.author || '?')[0] %></span><% } %><div><b><%= r.author %></b><small><%= r.review_date || '' %></small></div><%- icon('google', 18) %></div>
+    <div class="stars"><% for (let i = 1; i <= 5; i++) { %><%- icon('star', 14, i <= r.rating ? 'on' : '') %><% } %></div><blockquote><%= r.text %></blockquote></figure><% }) %></div>
+</div></section><% } %>
 <% }, how: () => { %><section class="sec sec-navy"><div class="wrap">
   <div class="eyebrow center light">HOW WE WORK</div>
   <h2 class="h2 center light">Assess. Supply. Integrate. Support.</h2>

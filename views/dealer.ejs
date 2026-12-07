@@ -1,0 +1,18 @@
+<%- include('partials/header') %>
+<div class="wrap sec-sm">
+  <nav class="crumbs"><a href="/">Home</a> <%- icon('right', 12) %> <span>Dealer dashboard</span></nav>
+  <div class="list-head"><div><div class="eyebrow">DEALER DASHBOARD</div><h1 class="h1"><%= me.firm %></h1><p class="muted"><%= [me.name, me.city, me.gstin && 'GSTIN ' + me.gstin].filter(Boolean).join(' · ') %></p></div>
+    <div class="list-tools"><% if (!me.pending) { %><a class="btn btn-sm btn-primary" href="/categories"><%- icon('cart', 14) %> Shop products</a><a class="btn btn-sm btn-outline" href="/catalogue/all.pdf" target="_blank"><%- icon('download', 14) %> Dealer catalogue</a><% } %><a class="btn btn-sm btn-navy" href="/dealer/logout">Logout</a></div></div>
+  <% if (me.pending) { %>
+  <div class="card pad-l center"><%- icon('clock', 36) %><h3>Registration received — waiting for approval</h3><p class="muted">Our team will verify your details and approve your dealer account shortly. You will receive a WhatsApp message once approved. Till then you can browse retail prices.</p><a class="btn btn-wa" href="https://wa.me/<%= waNum %>?text=<%= encodeURIComponent('Hi, please approve my dealer account: ' + me.firm) %>" target="_blank"><%- icon('wa', 16) %> Message us</a></div>
+  <% } else { %>
+  <% if (placed) { %><div class="okbar"><%- icon('check', 18) %> Order <b><%= placed %></b> placed successfully. Our team will confirm it shortly.</div><% } %>
+  <% const due = orders.reduce((a, o) => a + (o.status === 'cancelled' ? 0 : Math.max(0, +o.total - +(o.paid || 0))), 0); %>
+  <div class="dk"><div><small>Total orders</small><b><%= orders.length %></b></div><div><small>Business</small><b>₹<%= inr(orders.filter(o => o.status !== 'cancelled').reduce((a, o) => a + +o.total, 0)) %></b></div><div><small>Outstanding</small><b class="<%= due > 0 ? 't-red' : '' %>">₹<%= inr(due) %></b></div><div><small>Payment terms</small><b><%= me.payment_terms || '100% advance' %></b></div></div>
+  <div class="card"><table class="dtable"><thead><tr><th>Order</th><th>Date</th><th>Items</th><th>Amount</th><th>Paid</th><th>Status</th><th>Invoice</th></tr></thead><tbody>
+    <% orders.forEach(o => { %><tr><td><b><%= o.number %></b></td><td><%= new Date(o.created_at).toLocaleDateString('en-IN') %></td><td class="clip"><%= o.items_text %></td><td>₹<%= inr(o.total) %></td><td>₹<%= inr(o.paid || 0) %></td><td><span class="st st-<%= o.status %>"><%= String(o.status).replace(/_/g, ' ') %></span></td><td><% if (o.inv_id) { %><a class="t-link" href="/dealer/invoice/<%= o.inv_id %>" target="_blank"><%= o.inv_no %></a><% if (+o.total - +(o.paid || 0) > 1) { %> · <a class="t-link" href="/pay/<%= o.inv_no %>">Pay</a><% } %><% } else { %>—<% } %></td></tr><% }) %>
+    <% if (!orders.length) { %><tr><td colspan="7" class="center muted">No orders yet — add products to your cart and place your first order.</td></tr><% } %>
+  </tbody></table></div>
+  <% } %>
+</div>
+<%- include('partials/footer') %>

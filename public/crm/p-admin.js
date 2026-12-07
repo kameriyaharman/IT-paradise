@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useRef, api, put, del, useApi, Load, Ic, Badge, inr, dt, go, toast, run, Btn, Modal, F, useForm, Search, Tabs, Empty, openFile, auth, ProductPicker } from './ui.js';
+import { html, useState, useEffect, useRef, api, put, del, useApi, Load, Ic, Badge, Kpi, inr, dt, ago, go, toast, run, Btn, Modal, F, useForm, Search, Tabs, Empty, openFile, auth, ProductPicker } from './ui.js';
 
 const ARTS = ['laptop', 'desktop', 'workstation', 'monitor', 'dome', 'bullet', 'ptz', 'nvr', 'solar', 'wificam', 'fisheye', 'hdd', 'switch', 'ap', 'rack', 'cable', 'attendance', 'rfid', 'doorphone', 'ups', 'upssmall', 'printer', 'mfp', 'projector', 'panel'];
 async function upload(files) { const fd = new FormData(); [...files].forEach(f => fd.append('files', f)); return (await api('/api/cms/media', { body: fd })).ids; }
@@ -12,10 +12,10 @@ export function Website({ tab = 'products', id }) {
 }
 export function ProductList() {
   const q = useApi('/api/cms/products'); const [s, setS] = useState(''); const [imp, setImp] = useState(false);
-  return html`<div><div class="row between"><${Search} value=${s} onInput=${setS} ph="Search products"/><div class="row gap"><${Btn} kind="ghost" onClick=${() => setImp(true)}>Bulk import (CSV)</${Btn}><a class="btn b-pri" href="#/products/new"><${Ic} n="plus" s=${16}/> Add product</a></div></div>
-  <${Load} q=${q}>${(rows) => html`<div class="card mt"><table class="tbl"><thead><tr><th></th><th>Product</th><th>Category</th><th>Price</th><th>MRP</th><th>Stock</th><th>Best seller</th><th>Status</th></tr></thead><tbody>
+  return html`<div><div class="row between"><${Search} value=${s} onInput=${setS} ph="Search products"/><div class="row gap"><${Btn} kind="ghost" onClick=${async () => { const all = confirm('Generate SKUs for products that have NO SKU?\n\nOK = only empty SKUs · Cancel = do nothing'); if (!all) return; const r = await run(() => api('/api/cms/products/sku-generate', { body: { only_empty: true } })); toast(r.updated + ' SKUs generated'); q.reload(); }}>⚙ Auto SKU</${Btn}><a class="btn b-ghost" href="#/catalogue">PDF catalogue</a><${Btn} kind="ghost" onClick=${() => setImp(true)}>Bulk import (CSV)</${Btn}><a class="btn b-pri" href="#/products/new"><${Ic} n="plus" s=${16}/> Add product</a></div></div>
+  <${Load} q=${q}>${(rows) => html`<div class="card mt"><table class="tbl"><thead><tr><th></th><th>Product</th><th>Category</th><th>Retail</th><th>Dealer</th><th>MRP</th><th>Stock</th><th>Best seller</th><th>Status</th></tr></thead><tbody>
     ${rows.filter(p => !s || p.name.toLowerCase().includes(s.toLowerCase()) || (p.sku || '').toLowerCase().includes(s.toLowerCase())).map(p => html`<tr class="click" onClick=${() => go('/products/' + p.id)}>
-      <td class="thumb">${p.image_ids && p.image_ids.length ? html`<img src=${'/media/' + p.image_ids[0]}/>` : html`<span class="muted small">${p.art}</span>`}</td><td><b>${p.name}</b><small>${p.sku || ''}</small></td><td>${p.category}</td><td>${+p.price ? inr(p.price) : 'On request'}</td><td>${inr(p.mrp)}</td><td>${p.stock}</td><td>${p.best_seller ? '★' : ''}</td><td><${Badge} s=${p.published ? 'active' : 'cancelled'}>${p.published ? 'Published' : 'Hidden'}<//></td></tr>`)}</tbody></table></div>`}<//>
+      <td class="thumb">${p.image_ids && p.image_ids.length ? html`<img src=${'/media/' + p.image_ids[0]}/>` : html`<span class="muted small">${p.art}</span>`}</td><td><b>${p.name}</b><small>${p.sku || ''}</small></td><td>${p.category}</td><td>${+p.price ? inr(p.price) : 'On request'}</td><td>${+p.dealer_price ? inr(p.dealer_price) : '—'}</td><td>${inr(p.mrp)}</td><td>${p.stock}</td><td>${p.best_seller ? '★' : ''}</td><td><${Badge} s=${p.published ? 'active' : 'cancelled'}>${p.published ? 'Published' : 'Hidden'}<//></td></tr>`)}</tbody></table></div>`}<//>
   ${imp && html`<${Modal} title="Bulk import products" onClose=${() => setImp(false)}><p class="muted small">CSV columns: <code>name,category_slug,price,mrp,buy_price,sku,stock,min_stock,highlights,description</code> (highlights separated by |). Existing products (same name/SKU) are updated.</p>
     <input type="file" accept=".csv,text/csv" onChange=${async (e) => { const txt = await e.target.files[0].text(); const r = await run(() => fetch('/api/cms/products/import', { method: 'POST', headers: { Authorization: 'Bearer ' + auth.token, 'Content-Type': 'text/plain' }, body: txt }).then(r => r.json())); toast(`Imported ${r.imported} products`); setImp(false); q.reload(); }}/><//>`}</div>`;
 }
@@ -29,12 +29,15 @@ export function ProductEdit({ id }) {
   const setFaq = (i, k, val) => setV(s => ({ ...s, faq: s.faq.map((x, j) => j === i ? { ...x, [k]: val } : x) }));
   return html`<div class="g2c wide-l"><div class="col-stack">
     <div class="card pad"><h3>Basic details</h3><div class="form2">
-      <${F} l="Product name" full><input ...${bind('name')}/></${F}><${F} l="URL slug"><input ...${bind('slug')} placeholder="auto from name"/></${F}><${F} l="SKU"><input ...${bind('sku')}/></${F}>
+      <${F} l="Product name" full><input ...${bind('name')}/></${F}><${F} l="URL slug"><input ...${bind('slug')} placeholder="auto from name"/></${F}>
+      <${F} l="SKU (auto: category + type + feature)"><div class="row gap"><input class="grow" ...${bind('sku')} placeholder="auto on save"/><button class="btn b-ghost sm" type="button" title="Generate SKU" onClick=${async () => { const r = await run(() => api('/api/cms/products/sku-preview', { body: { category_id: v.category_id, subtype: v.subtype, feature_code: v.feature_code, id: isNew ? null : +id } })); setV(x => ({ ...x, sku: r.sku })); }}>⚙ Generate</button></div></${F}>
       <${F} l="Model no."><input ...${bind('model')}/></${F}><${F} l="Category"><select ...${bind('category_id')}><option value="">—</option>${(cats.data || []).map(c => html`<option value=${c.id}>${c.name}</option>`)}</select></${F}>
       <${F} l="Type / sub-category"><select ...${bind('subtype')}><option value="">—</option>${((cats.data || []).find(c => c.id === +v.category_id) || { subtypes: '' }).subtypes.split(',').filter(Boolean).map(t => html`<option>${t}</option>`)}</select></${F}>
-      <${F} l="Brand"><select ...${bind('brand_id')}><option value="">—</option>${(brands.data || []).map(c => html`<option value=${c.id}>${c.name}</option>`)}</select></${F}></div></div>
+      <${F} l="Brand"><select ...${bind('brand_id')}><option value="">—</option>${(brands.data || []).map(c => html`<option value=${c.id}>${c.name}</option>`)}</select></${F}>
+      <${F} l="Feature code for SKU (e.g. 4MP, I5, 1KVA)"><input ...${bind('feature_code')} placeholder="optional"/></${F}><${F} l="Unit (Nos, Mtr, Box…)"><input ...${bind('unit')} placeholder="Nos"/></${F}></div>
+      <p class="muted small">SKU format is set in Admin → Categories (category code + type codes). Leave SKU empty and it is generated automatically when you save.</p></div>
     <div class="card pad"><h3>Pricing & stock</h3><div class="form2 f4">
-      <${F} l="Sell price ₹ (excl. GST, 0 = on request)"><input type="number" ...${bind('price')}/></${F}><${F} l="MRP ₹"><input type="number" ...${bind('mrp')}/></${F}><${F} l="Buy price ₹"><input type="number" ...${bind('buy_price')}/></${F}><${F} l="GST %"><input type="number" ...${bind('gst_rate')}/></${F}>
+      <${F} l="Retail price ₹ (excl. GST, 0 = on request)"><input type="number" ...${bind('price')}/></${F}><${F} l="Dealer price ₹ (registered dealers)"><input type="number" ...${bind('dealer_price')}/></${F}><${F} l="MRP ₹"><input type="number" ...${bind('mrp')}/></${F}><${F} l="Buy price ₹"><input type="number" ...${bind('buy_price')}/></${F}><${F} l="GST %"><input type="number" ...${bind('gst_rate')}/></${F}>
       <${F} l="HSN"><input ...${bind('hsn')}/></${F}><${F} l="Warranty (months)"><input type="number" ...${bind('warranty_months')}/></${F}><${F} l="Minimum stock"><input type="number" ...${bind('min_stock')}/></${F}>${isNew && html`<${F} l="Opening stock"><input type="number" ...${bind('stock')}/></${F}>`}</div>
       <div class="row gap"><label class="chk"><input type="checkbox" ...${bind('published', 'check')}/> Published on website</label><label class="chk"><input type="checkbox" ...${bind('best_seller', 'check')}/> Best seller</label><label class="chk"><input type="checkbox" ...${bind('serial_tracked', 'check')}/> Track serial numbers</label></div></div>
     <div class="card pad"><h3>Highlights, description & specifications</h3><div class="form2"><${F} l="Highlights (one per line)" full><textarea rows="4" ...${bind('highlights')}></textarea></${F}><${F} l="Description" full><textarea rows="4" ...${bind('description')}></textarea></${F}></div>
@@ -48,6 +51,8 @@ export function ProductEdit({ id }) {
       <label class="padd"><${Ic} n="plus"/><input type="file" accept="image/*" multiple onChange=${async (e) => { const ids = await run(() => upload(e.target.files)); setV(x => ({ ...x, image_ids: [...(x.image_ids || []), ...ids] })); }}/></label></div>
       <p class="muted small">✨ BG = automatic background remove · ★ = make main photo</p>
       <p class="muted small">First image is the main photo. Without photos, the built-in illustration is used:</p><select ...${bind('art')}>${ARTS.map(a => html`<option>${a}</option>`)}</select></div>
+    <div class="card pad"><h3>Datasheet (PDF)</h3>${v.datasheet_id ? html`<div class="row gap"><a class="btn b-ghost sm" href=${'/media/' + v.datasheet_id} target="_blank"><${Ic} n="doc" s=${14}/> View datasheet</a><button class="btn b-ghost sm" onClick=${() => setV(x => ({ ...x, datasheet_id: null }))}>Remove</button></div>` : html`<p class="muted small">Upload the product datasheet / brochure — customers download it from the product page (Downloads tab).</p>`}
+      <label class="btn b-ghost sm mt filebtn"><${Ic} n="plus" s=${14}/> ${v.datasheet_id ? 'Replace' : 'Upload'} PDF<input type="file" accept="application/pdf,.pdf" hidden onChange=${async (e) => { const [d] = await run(() => upload(e.target.files)); setV(x => ({ ...x, datasheet_id: d })); toast('Datasheet attached — click Save product'); }}/></label></div>
     <div class="card pad"><h3>SEO</h3><${F} l="Meta title"><input ...${bind('meta_title')}/></${F}><${F} l="Meta description"><textarea rows="3" ...${bind('meta_desc')}></textarea></${F}></div>
     <div class="card pad"><h3>Frequently bought together</h3><p class="muted small">Shown on the product page with “Add to quote”. Drag order with ↑ ↓.</p>
       ${(v.related || []).map((rid, ix) => { const rp = (all.data || []).find(p => p.id === rid); return html`<div class="fbt-item"><span class="fbt-n">${ix + 1}</span><div class="grow"><b>${rp ? rp.name : '#' + rid}</b><small class="muted">${rp ? (+rp.price ? inr(rp.price) : 'On request') : ''}</small></div>
@@ -61,23 +66,26 @@ export function ProductEdit({ id }) {
 }
 const SIMPLE = {
   categories: [['name', 'Name'], ['slug', 'URL slug'], ['blurb', 'Short description'], ['subtypes', 'Types (comma separated)'], ['sort', 'Order']],
-  brands: [['name', 'Brand name'], ['logo_id', 'Logo', 'img'], ['sort', 'Order']],
+  brands: [['name', 'Brand name'], ['slug', 'URL slug (/brands/…)'], ['logo_id', 'Logo', 'img'], ['about', 'About (shown on brand page)', 'area'], ['sort', 'Order']],
   sectors: [['name', 'Sector'], ['slug', 'URL slug'], ['icon', 'Icon (home/building/cap/factory/plus/store)'], ['headline', 'Headline'], ['intro', 'Intro', 'area'], ['packages', 'Packages', 'pkgs'], ['sort', 'Order']],
-  banners: [['title', 'Title'], ['subtitle', 'Subtitle'], ['image_id', 'Image', 'img'], ['link', 'Link URL'], ['active', 'Active', 'check'], ['sort', 'Order']],
+  banners: [['title', 'Title'], ['subtitle', 'Subtitle'], ['category_id', 'Category (click opens this category page)', 'cat'], ['video_id', 'Banner video (MP4, max 50 MB)', 'video'], ['video_url', 'Or video link (YouTube / MP4 URL)', 'url'], ['image_id', 'Image (or video poster)', 'img'], ['mobile_image_id', 'Mobile image (optional)', 'img'], ['button', 'Button text'], ['link', 'Custom link (optional)'], ['active', 'Active', 'check'], ['sort', 'Order']],
   gallery: [['image_id', 'Photo', 'img'], ['caption', 'Caption'], ['sort', 'Order']],
 };
 export function Simple({ t }) {
-  const q = useApi('/api/cms/' + t, [t]); const [ed, setEd] = useState(null); const cols = SIMPLE[t];
+  const q = useApi('/api/cms/' + t, [t]); const [ed, setEd] = useState(null); const cols = SIMPLE[t]; const cats = useApi(t === 'banners' ? '/api/cms/categories' : null);
   return html`<div><div class="row between"><span class="muted">Changes appear on the website instantly.</span><${Btn} icon="plus" onClick=${() => setEd({ active: true, packages: [] })}>Add</${Btn}></div>
   <${Load} q=${q}>${(rows) => html`<div class="card mt"><table class="tbl"><thead><tr>${cols.filter(c => c[2] !== 'pkgs' && c[2] !== 'area').map(c => html`<th>${c[1]}</th>`)}<th></th></tr></thead><tbody>
-    ${rows.map(r => html`<tr>${cols.filter(c => c[2] !== 'pkgs' && c[2] !== 'area').map(([k, , ty]) => html`<td>${ty === 'img' ? (r[k] ? html`<img class="thumbimg" src=${'/media/' + r[k]}/>` : '—') : ty === 'check' ? (r[k] ? '✓' : '') : String(r[k] == null ? '' : r[k])}</td>`)}
+    ${rows.map(r => html`<tr>${cols.filter(c => c[2] !== 'pkgs' && c[2] !== 'area').map(([k, , ty]) => html`<td>${ty === 'img' ? (r[k] ? html`<img class="thumbimg" src=${'/media/' + r[k]}/>` : '—') : ty === 'video' ? (r[k] ? '🎬 video' : '—') : ty === 'cat' ? ((cats.data || []).find(c => c.id === r[k]) || {}).name || '—' : ty === 'check' ? (r[k] ? '✓' : '') : String(r[k] == null ? '' : r[k]).slice(0, 60)}</td>`)}
       <td class="nowrap"><button class="icbtn" onClick=${() => setEd(r)}><${Ic} n="edit" s=${15}/></button><button class="icbtn" onClick=${async () => { if (confirm('Delete?')) { await run(() => del(`/api/cms/${t}/${r.id}`)); q.reload(); } }}><${Ic} n="trash" s=${15}/></button></td></tr>`)}</tbody></table></div>`}<//>
   ${ed && html`<${SimpleEdit} t=${t} cols=${cols} r=${ed} onClose=${() => setEd(null)} onDone=${() => { setEd(null); q.reload(); }}/>`}</div>`;
 }
 function SimpleEdit({ t, cols, r, onClose, onDone }) {
-  const [v, bind, setV] = useForm({ ...r, packages: r.packages || [] });
-  return html`<${Modal} wide=${t === 'sectors'} title=${(r.id ? 'Edit ' : 'Add ') + t.replace(/s$/, '')} onClose=${onClose} foot=${html`<${Btn} onClick=${async () => { await run(() => r.id ? put(`/api/cms/${t}/${r.id}`, v) : api(`/api/cms/${t}`, { body: v }), 'Saved'); onDone(); }}>Save</${Btn}>`}>
+  const [v, bind, setV] = useForm({ ...r, packages: r.packages || [] }); const cats = useApi(t === 'banners' ? '/api/cms/categories' : null);
+  return html`<${Modal} wide=${t === 'sectors' || t === 'banners'} title=${(r.id ? 'Edit ' : 'Add ') + t.replace(/s$/, '')} onClose=${onClose} foot=${html`<${Btn} onClick=${async () => { await run(() => r.id ? put(`/api/cms/${t}/${r.id}`, v) : api(`/api/cms/${t}`, { body: v }), 'Saved'); onDone(); }}>Save</${Btn}>`}>
     <div class="form2">${cols.map(([k, l, ty]) => ty === 'img' ? html`<${F} l=${l}><div class="row gap">${v[k] && html`<img class="thumbimg" src=${'/media/' + v[k]}/>`}<input type="file" accept="image/*" onChange=${async (e) => { const [id] = await run(() => upload(e.target.files)); setV(s => ({ ...s, [k]: id })); }}/></div></${F}>`
+      : ty === 'video' ? html`<${F} l=${l} full><div class="row gap">${v[k] ? html`<video class="thumbvid" src=${'/media/' + v[k]} muted controls></video><button class="btn b-ghost sm" onClick=${() => setV(s => ({ ...s, [k]: null }))}>Remove</button>` : ''}<input type="file" accept="video/mp4,video/webm,video/*" onChange=${async (e) => { const f = e.target.files[0]; if (f && f.size > 50 * 1024 * 1024) return toast('Video is larger than 50 MB — compress it or use a YouTube link', 'err'); toast('Uploading video…', 'warn'); const [id] = await run(() => upload(e.target.files)); setV(s => ({ ...s, [k]: id })); toast('Video uploaded'); }}/></div><small class="muted">Tip: 10–20 sec, 1920×640, under 15 MB loads fastest. Plays muted on loop.</small></${F}>`
+      : ty === 'cat' ? html`<${F} l=${l}><select value=${v[k] || ''} onChange=${(e) => { const c = (cats.data || []).find(x => x.id === +e.target.value); setV(s => ({ ...s, [k]: e.target.value ? +e.target.value : null, title: s.title || (c && c.name), subtitle: s.subtitle || (c && c.blurb) })); }}><option value="">— none —</option>${(cats.data || []).map(c => html`<option value=${c.id}>${c.name}</option>`)}</select></${F}>`
+      : ty === 'url' ? html`<${F} l=${l} full><input ...${bind(k)} placeholder="https://youtu.be/…  or  https://…/video.mp4"/></${F}>`
       : ty === 'check' ? html`<label class="chk"><input type="checkbox" ...${bind(k, 'check')}/> ${l}</label>`
       : ty === 'area' ? html`<${F} l=${l} full><textarea rows="3" ...${bind(k)}></textarea></${F}>`
       : ty === 'pkgs' ? html`<div class="full"><b>${l}</b>${v.packages.map((p, i) => html`<div class="row gap"><input value=${p.t} placeholder="Title" onInput=${(e) => setV(s => ({ ...s, packages: s.packages.map((x, j) => j === i ? { ...x, t: e.target.value } : x) }))}/><input class="grow" value=${p.d} placeholder="Description" onInput=${(e) => setV(s => ({ ...s, packages: s.packages.map((x, j) => j === i ? { ...x, d: e.target.value } : x) }))}/><select value=${p.art} onChange=${(e) => setV(s => ({ ...s, packages: s.packages.map((x, j) => j === i ? { ...x, art: e.target.value } : x) }))}>${ARTS.map(a => html`<option>${a}</option>`)}</select><button class="icbtn" onClick=${() => setV(s => ({ ...s, packages: s.packages.filter((_, j) => j !== i) }))}><${Ic} n="x" s=${14}/></button></div>`)}<${Btn} sm kind="ghost" icon="plus" onClick=${() => setV(s => ({ ...s, packages: [...s.packages, { t: '', d: '', art: 'dome' }] }))}>Add package</${Btn}></div>`
@@ -100,8 +108,8 @@ function PageEdit({ p, onClose, onDone }) {
 export function Settings({ user }) {
   const q = useApi('/api/cms/settings'); const [tab, setTab] = useState('sales');
   return html`<div><div class="ph"><h1>Settings & integrations</h1><a class="btn b-ghost" href="/admin#/settings"><${Ic} n="globe" s=${15}/> Website & company details → Admin</a></div>
-  <${Tabs} tabs=${[['sales', 'Sales rules'], ['whatsapp', 'WhatsApp API'], ['channels', 'Lead channels'], ['email', 'Email'], ['payments', 'Payments'], ['data', 'Backup & data'], ['account', 'My account']]} cur=${tab} onChange=${setTab}/>
-  <${Load} q=${q}>${(s) => html`<div class="mt"><${SettingsForm} key=${tab} tab=${tab} s=${s} reload=${q.reload}/></div>`}<//></div>`;
+  <${Tabs} tabs=${[['sales', 'Sales rules'], ['whatsapp', 'WhatsApp API'], ['channels', 'Lead channels'], ['email', 'Email'], ['payments', 'Payments & invoices'], ['tally', 'Tally'], ['data', 'Backup & data'], ['account', 'My account']]} cur=${tab} onChange=${setTab}/>
+  <${Load} q=${q}>${(s) => html`<div class="mt">${tab === 'tally' ? html`<${TallySettings} s=${s} reload=${q.reload}/>` : html`<${SettingsForm} key=${tab} tab=${tab} s=${s} reload=${q.reload}/>`}</div>`}<//></div>`;
 }
 function SettingsForm({ tab, s, reload }) {
   const [v, bind] = useForm(s); const base = s.public_url || location.origin; const key = s.webhook_key;
@@ -138,7 +146,7 @@ function SettingsForm({ tab, s, reload }) {
     <h4>Website</h4><p class="small muted">All website forms (enquiry, quote, quick enquiry, sector assessment, contact, service request) are captured automatically.</p>${SaveBtn}</div>`;
   if (tab === 'email') return html`<div class="card pad"><h4>Outgoing (quotations by email) — SMTP</h4><div class="form2">${fld('smtp_host', 'SMTP host', 'smtp.gmail.com')}${fld('smtp_port', 'Port', '587')}${fld('smtp_user', 'Username')}${fld('smtp_pass', 'Password / app password', '', 'password')}${fld('smtp_from', 'From', 'IT Paradise <info@itparadise.in>')}</div>
     <h4>Incoming enquiries → leads (IMAP, every 5 min)</h4><div class="form2">${fld('imap_host', 'IMAP host', 'imap.gmail.com')}${fld('imap_port', 'Port', '993')}${fld('imap_user', 'Mailbox (e.g. info@itparadise.in)')}${fld('imap_pass', 'Password / app password', '', 'password')}</div><p class="small muted">Unread emails become leads (sender, subject, phone number detected from body) and are marked read.</p>${SaveBtn}</div>`;
-  if (tab === 'payments') return html`<div class="card pad"><h4>Business & billing details</h4><div class="form2">${fld('company_name', 'Company name (on PDFs)')}${fld('gstin', 'GSTIN (on invoices)')}${fld('address', 'Billing address (on PDFs)')}${fld('google_review_url', 'Google review link (after installation)')}${fld('upi_id', 'UPI ID (for pay links & invoices)', 'itparadise@okaxis')}${fld('bank_details', 'Bank details (on invoices)')}${fld('payment_link_base', 'Payment gateway link template (optional)', 'https://rzp.io/l/{invoice}')}</div><p class="small muted">By default the payment link opens a page with UPI deep-link for the exact due amount. For card / netbanking, connect Razorpay / Cashfree payment links (gateway charges ~2%).</p>${SaveBtn}</div>`;
+  if (tab === 'payments') return html`<div class="card pad"><h4>Business & billing details</h4><div class="form2">${fld('company_name', 'Company name (on PDFs)')}${fld('gstin', 'GSTIN (on invoices)')}${fld('address', 'Full address (printed on quotation / invoice / job sheet)')}${fld('phone_sales', 'Phone (printed on documents)')}${fld('phone_whatsapp', 'WhatsApp number')}${fld('email', 'Email (printed on documents)')}${fld('bos_prefix', 'Bill of supply (non-GST) number prefix', 'BOS')}${fld('google_review_url', 'Google review link (after installation)')}${fld('upi_id', 'UPI ID (for pay links & invoices)', 'itparadise@okaxis')}${fld('bank_details', 'Bank details (on invoices)')}${fld('payment_link_base', 'Payment gateway link template (optional)', 'https://rzp.io/l/{invoice}')}</div><p class="small muted">By default the payment link opens a page with UPI deep-link for the exact due amount. For card / netbanking, connect Razorpay / Cashfree payment links (gateway charges ~2%).</p>${SaveBtn}</div>`;
   if (tab === 'data') return html`<div class="card pad"><h4>Full backup</h4><p class="muted small">Download the complete database (all tables) as JSON. Railway Postgres also keeps automated backups.</p><${Btn} icon="download" onClick=${() => openFile('/api/backup', 'itparadise-backup.json')}>Download backup</${Btn}>
     <h4 class="mt">Restore</h4><p class="muted small t-red">Replaces ALL current data with the backup file.</p><input type="file" accept=".json" onChange=${async (e) => { if (!confirm('Restore will replace all current data. Continue?')) return; const j = JSON.parse(await e.target.files[0].text()); await run(() => api('restore', { body: j }), 'Restored'); }}/>
     <h4 class="mt">Export (CSV / Excel)</h4><div class="chips">${['customers', 'leads', 'quotations', 'orders', 'invoices', 'payments', 'products', 'suppliers', 'purchases', 'serials', 'jobs', 'amcs', 'activities', 'audit_log'].map(t => html`<button class="chip" onClick=${() => openFile('/api/export/' + t, t + '.csv')}>${t}</button>`)}</div>
@@ -207,7 +215,7 @@ export function BgRemove({ mediaId, onClose, onDone }) {
 
 // ================= Appearance (logo, theme, fonts, hero, home sections) =================
 const FONTS = ['Poppins', 'Montserrat', 'Inter', 'Outfit', 'Plus Jakarta Sans', 'Manrope', 'Raleway', 'Nunito', 'Roboto', 'Open Sans', 'Lato', 'Playfair Display', 'DM Serif Display'];
-const SECTION_LABELS = { banners: 'Home banners', categories: 'Shop by category', industries: 'Solutions by industry & project', best: 'Best sellers', how: 'How we work', quote: 'Quote form' };
+const SECTION_LABELS = { banners: 'Banner slider (category videos)', categories: 'Shop by category', industries: 'Solutions by industry & project', best: 'Best sellers', reviews: 'Google reviews', how: 'How we work', quote: 'Quote form' };
 export function Appearance() {
   const q = useApi('/api/cms/settings');
   return html`<div><div class="ph"><h1>Appearance</h1><a class="btn b-ghost" href="/" target="_blank"><${Ic} n="ext" s=${15}/> Preview website</a></div><${Load} q=${q}>${(s) => html`<${AppearanceForm} s=${s} reload=${q.reload}/>`}<//></div>`;
@@ -225,7 +233,20 @@ function AppearanceForm({ s, reload }) {
     <div class="card pad"><h3>Logo</h3><div class="row gap logo-row"><div class="logo-prev"><img src=${v.logo_id ? '/media/' + v.logo_id : '/static/img/logo.svg'}/></div>
       <div class="grow"><input type="file" accept="image/*" onChange=${(e) => up('logo_id', e.target.files)}/>${v.logo_id && html`<button class="btn b-ghost sm mt" onClick=${() => setV(x => ({ ...x, logo_id: '' }))}>Use default logo</button>`}</div></div>
       <div class="form2 mt"><${F} l="Company name"><input ...${bind('company_name')}/></${F}><${F} l="Tagline under name"><input ...${bind('logo_tagline')}/></${F}></div>
-      <label class="chk"><input type="checkbox" checked=${v.logo_show_text !== '0'} onChange=${(e) => setV(x => ({ ...x, logo_show_text: e.target.checked ? '1' : '0' }))}/> Show company name next to logo (turn off if your logo already has the name)</label></div>
+      <label class="chk"><input type="checkbox" checked=${v.logo_show_text !== '0'} onChange=${(e) => setV(x => ({ ...x, logo_show_text: e.target.checked ? '1' : '0' }))}/> Show company name next to logo (turn off if your logo already has the name)</label>
+      <div class="form2 mt"><${F} l=${'Logo height on computer: ' + (v.logo_height || 44) + ' px'}><input type="range" min="28" max="90" value=${v.logo_height || 44} onInput=${(e) => setV(x => ({ ...x, logo_height: e.target.value }))}/></${F}>
+        <${F} l=${'Logo height on mobile: ' + (v.logo_height_mobile || 34) + ' px'}><input type="range" min="24" max="60" value=${v.logo_height_mobile || 34} onInput=${(e) => setV(x => ({ ...x, logo_height_mobile: e.target.value }))}/></${F}></div>
+      <div class="logo-size-prev"><img src=${v.logo_id ? '/media/' + v.logo_id : '/static/img/logo.svg'} style=${{ height: (v.logo_height || 44) + 'px' }}/>${v.logo_show_text !== '0' && html`<span><b>${v.company_name || 'IT PARADISE'}</b><small>${v.logo_tagline || ''}</small></span>`}</div>
+      <p class="muted small">✓ This one logo is used everywhere — website, CRM, website admin, staff app, PDFs (quotations, invoices, catalogue) and browser icon.</p></div>
+    <div class="card pad"><h3>Website layout</h3><div class="form2">
+      <${F} l="Header style"><select ...${bind('layout_header')}><option value="classic">Classic (logo left, menu right)</option><option value="centered">Centered logo</option><option value="compact">Compact (no search box)</option><option value="dark">Dark header</option></select></${F}>
+      <${F} l="Page width"><select ...${bind('layout_width')}><option value="boxed">Boxed (1240 px)</option><option value="wide">Wide (1440 px)</option><option value="full">Full width</option></select></${F}>
+      <${F} l="Products per row (listing)"><select ...${bind('layout_cols')}><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></${F}>
+      <${F} l="Product card style"><select ...${bind('layout_cards')}><option value="shadow">Shadow</option><option value="border">Border only</option><option value="flat">Flat</option></select></${F}>
+      <${F} l="Corners"><select ...${bind('layout_radius')}><option value="rounded">Rounded</option><option value="sharp">Sharp</option><option value="pill">Pill buttons</option></select></${F}>
+      <${F} l="Footer"><select ...${bind('layout_footer')}><option value="dark">Dark</option><option value="light">Light</option></select></${F}></div>
+      <div class="row gap"><label class="chk"><input type="checkbox" checked=${v.layout_topbar !== '0'} onChange=${(e) => setV(x => ({ ...x, layout_topbar: e.target.checked ? '1' : '0' }))}/> Top info bar</label><label class="chk"><input type="checkbox" checked=${v.layout_catbar !== '0'} onChange=${(e) => setV(x => ({ ...x, layout_catbar: e.target.checked ? '1' : '0' }))}/> Category strip under menu</label></div>
+      <p class="muted small">Menu order & names → <a class="t-blue" href="#/menu">Menu & page positions</a></p></div>
     <div class="card pad"><h3>Theme colours & fonts</h3><div class="form2">${color('theme_primary', 'Primary (buttons, links)')}${color('theme_secondary', 'Secondary (gradient end)')}${color('theme_navy', 'Dark (header, footer, hero)')}
       <${F} l="Heading font"><select ...${bind('heading_font')}>${FONTS.map(f => html`<option>${f}</option>`)}</select></${F}><${F} l="Body font"><select ...${bind('body_font')}>${FONTS.filter(f => !/Serif|Playfair/.test(f)).map(f => html`<option>${f}</option>`)}</select></${F}></div>
       <div class="theme-prev" style=${{ '--p': v.theme_primary, '--s': v.theme_secondary, '--n': v.theme_navy, fontFamily: v.heading_font }}><b>Heading preview — ${v.heading_font}</b><span class="tp-btn">Get a Quote</span><span class="tp-dark">Dark</span></div></div>
@@ -241,7 +262,69 @@ function AppearanceForm({ s, reload }) {
     <div class="card pad"><h3>Home page layout</h3><p class="muted small">Turn sections on/off and change their order.</p>
       ${secs.map((x, i) => html`<div class="sec-row"><label class="switch"><input type="checkbox" checked=${x.on} onChange=${(e) => setSecs(a => a.map((y, j) => j === i ? { ...y, on: e.target.checked } : y))}/><span></span></label><b class="grow">${SECTION_LABELS[x.k] || x.k}</b><button class="icbtn" onClick=${() => mv(i, -1)}>↑</button><button class="icbtn" onClick=${() => mv(i, 1)}>↓</button></div>`)}
       <p class="muted small">Edit section content: <a class="t-blue" href="#/categories">Categories</a> · <a class="t-blue" href="#/sectors">Industries</a> · <a class="t-blue" href="#/banners">Banners</a> · <a class="t-blue" href="#/products">Best sellers (★ in product)</a></p></div>
-    <div class="card pad"><h3>Advanced</h3><${F} l="remove.bg API key (optional, AI background removal)"><input type="password" ...${bind('removebg_key')}/></${F}><${F} l="Custom CSS (optional)"><textarea rows="5" ...${bind('custom_css')} placeholder=".hero{...}"></textarea></${F}></div>
+    <div class="card pad"><h3>Advanced</h3><${F} l="remove.bg API key (optional, AI background removal)"><input type="password" ...${bind('removebg_key')}/></${F}><${F} l="Custom CSS (optional)"><textarea rows="8" class="code" ...${bind('custom_css')} placeholder=".hero{...}"></textarea></${F}>
+      <${CssHelp} onInsert=${(css) => setV(x => ({ ...x, custom_css: ((x.custom_css || '') + '\n' + css).trim() }))}/></div>
     <div class="savebar"><${Btn} onClick=${save}>Save appearance</${Btn}></div>
   </div></div>`;
+}
+
+// ================= CSS customisation help =================
+const CSS_SNIPPETS = [
+  ['Bigger hero heading', '.hero h1{font-size:72px}'],
+  ['Hide the laptop animation on mobile', '@media(max-width:700px){.lap-stage{display:none}}'],
+  ['Round product photos background', '.pimg{background:#fff}.pcard{border-radius:20px}'],
+  ['Change all button corners', '.btn{border-radius:30px}'],
+  ['Taller home banner slider', '.bslider{aspect-ratio:21/9}'],
+  ['Change footer colour', '.ftr{background:#071630}'],
+  ['Hide WhatsApp floating button', '.fab-wa{display:none}'],
+  ['Category strip colour', '.catbar{background:#0B1F44}.catbar a{color:#fff}'],
+];
+export function CssHelp({ onInsert }) {
+  const [open, setOpen] = useState(false);
+  return html`<div class="csshelp"><button class="btn b-ghost sm" onClick=${() => setOpen(!open)}>${open ? 'Hide' : 'How to use custom CSS'} ?</button>
+    ${open && html`<div class="csshelp-b"><p class="small">Custom CSS is added on every website page <b>after</b> our styles, so anything you write here wins. Write <code>selector{property:value}</code>. Save → refresh the website to see it. If something breaks, just clear this box and save.</p>
+      <table class="tbl sm"><thead><tr><th>Part of website</th><th>CSS selector</th></tr></thead><tbody>
+      ${[['Theme colours (best way)', ':root{--blue:#E91E63;--blue2:#AD1457;--navy:#1A1A2E}'], ['Header / menu', '.hdr, .nav a, .logo'], ['Top info bar', '.topbar'], ['Category strip', '.catbar'], ['Hero (top of home)', '.hero, .hero h1, .hero p'], ['Banner slider', '.bslider, .bs-copy'], ['Section headings', '.h2, .eyebrow'], ['Product card', '.pcard, .pname, .pprice'], ['Buttons', '.btn, .btn-primary, .btn-wa'], ['Category page top', '.cat-hero, .cat-intro'], ['Product page', '.pd, .pd-title, .pd-price'], ['Reviews', '.rv-card'], ['Footer', '.ftr']].map(([a, b]) => html`<tr><td>${a}</td><td><code>${b}</code></td></tr>`)}</tbody></table>
+      <p class="small"><b>Ready-made examples</b> — click to add:</p><div class="chips">${CSS_SNIPPETS.map(([l, c]) => html`<button class="chip" title=${c} onClick=${() => onInsert(c)}>+ ${l}</button>`)}</div>
+      <p class="muted small">Tip: open the website, turn on <b>✏️ Edit mode</b> (bottom-left, visible only to you) to see which admin page controls each section.</p></div>`}</div>`;
+}
+
+// ================= Tally integration =================
+function TallySettings({ s, reload }) {
+  const st = useApi('/api/tally/status'); const [v, bind, setV] = useForm(s); const [imp, setImp] = useState(null);
+  const today = new Date().toISOString().slice(0, 10); const [from, setFrom] = useState(today.slice(0, 8) + '01'); const [to, setTo] = useState(today);
+  const keys = ['tally_company', 'tally_sales_ledger', 'tally_service_ledger', 'tally_cgst_ledger', 'tally_sgst_ledger', 'tally_igst_ledger', 'tally_round_ledger', 'tally_receipt_ledger', 'tally_cash_ledger', 'tally_debtors_group', 'tally_sales_vchtype', 'tally_bos_vchtype', 'tally_auto', 'tally_from_date', 'tally_pull_masters', 'tally_interval_min'];
+  const save = () => run(() => put('/api/cms/settings', Object.fromEntries(keys.map(k => [k, v[k] == null ? '' : v[k]]))), 'Tally settings saved').then(() => { reload(); st.reload(); });
+  const doImport = async (file, kind) => {
+    const txt = await file.text();
+    const r = await run(() => fetch('/api/tally/import?' + new URLSearchParams({ kind: kind || '', update_stock: v._upd ? '1' : '0' }), { method: 'POST', headers: { Authorization: 'Bearer ' + auth.token, 'Content-Type': 'text/plain' }, body: txt }).then(async (x) => { const j = await x.json(); if (!x.ok) throw new Error(j.error || 'Import failed'); return j; }));
+    setImp(r); toast('Import done');
+  };
+  const L = (k, l, ph) => html`<${F} l=${l}><input ...${bind(k)} placeholder=${ph || ''}/></${F}>`;
+  return html`<div class="g2c wide-l"><div class="col-stack">
+    <div class="card pad"><h3>1 · Sync status</h3><${Load} q=${st}>${(d) => html`<div class="kpis k2"><${Kpi} l="Invoices to send" v=${d.inv_pending} sub=${d.inv_synced + ' already in Tally'}/><${Kpi} l="Receipts to send" v=${d.pay_pending} sub=${d.pay_synced + ' already in Tally'}/><${Kpi} l="Errors" v=${d.errors} tone=${d.errors ? 'red' : 'grey'}/><${Kpi} l="Tally bridge" v=${d.last_ping ? ago(d.last_ping) + ' ago' : 'Not connected'}/></div>
+      ${d.errors_list.length > 0 && html`<table class="tbl sm mt"><thead><tr><th>Voucher</th><th>Tally error</th><th></th></tr></thead><tbody>${d.errors_list.map(e => html`<tr><td>${e.number}</td><td class="t-red">${e.tally_error}</td><td><button class="btn b-ghost sm" onClick=${async () => { await api('/api/tally/resend', { body: e.t === 'invoice' ? { invoices: [e.id] } : { payments: [e.id] } }); st.reload(); }}>Retry</button></td></tr>`)}</tbody></table>`}
+      <h4 class="mt">Option A — Download & import (no setup)</h4><p class="muted small">Download vouchers as Tally XML and import in Tally: <b>Gateway → Import → Vouchers</b> (Tally Prime: Alt+O → Import → Masters/Transactions). Customer ledgers and stock items are included and created if missing.</p>
+      <div class="row gap wrap"><input type="date" value=${from} onChange=${(e) => setFrom(e.target.value)}/><input type="date" value=${to} onChange=${(e) => setTo(e.target.value)}/>
+        <${Btn} icon="download" onClick=${() => openFile(`/api/tally/export?from=${from}&to=${to}&types=sales,receipt`, 'tally-vouchers.xml')}>Download Tally XML</${Btn}>
+        <${Btn} kind="ghost" onClick=${async () => { if (!confirm('Download only vouchers not yet sent and mark them as synced?')) return; await openFile(`/api/tally/export?pending=1&mark=1`, 'tally-pending.xml'); setTimeout(() => st.reload(), 1500); }}>Pending only & mark synced</${Btn}></div>
+      <h4 class="mt">Option B — Automatic sync (Tally bridge)</h4><p class="muted small">Install the small bridge on the computer where Tally is open. Every few minutes it posts new invoices & receipts into Tally and copies Tally customers & stock items into the CRM. Tally must be open with port 9000 enabled.</p>
+      <div class="row gap wrap"><a class="btn b-ghost" href="/static/downloads/tally-bridge.zip" download><${Ic} n="download" s=${15}/> Download Tally bridge</a><span class="small">Tally key: <code>${d.key}</code></span><button class="btn b-ghost sm" onClick=${() => { navigator.clipboard && navigator.clipboard.writeText(d.key); toast('Key copied'); }}>Copy</button><button class="btn b-ghost sm" onClick=${async () => { if (confirm('Create a new key? The old bridge stops until you update its config.')) { await api('/api/tally/new-key', { body: {} }); st.reload(); } }}>New key</button></div>
+      <label class="chk mt"><input type="checkbox" checked=${v.tally_auto === '1'} onChange=${(e) => setV(x => ({ ...x, tally_auto: e.target.checked ? '1' : '0' }))}/> <b>Auto-sync vouchers to Tally</b> (optional — off = nothing is sent)</label>
+      <label class="chk"><input type="checkbox" checked=${v.tally_pull_masters !== '0'} onChange=${(e) => setV(x => ({ ...x, tally_pull_masters: e.target.checked ? '1' : '0' }))}/> Import customers & stock items from Tally every hour</label>
+      <div class="form2">${L('tally_from_date', 'Sync vouchers dated from (YYYY-MM-DD)', today.slice(0, 8) + '01')}${L('tally_interval_min', 'Check every (minutes)', '5')}</div>`}<//></div>
+    <div class="card pad"><h3>2 · Import from Tally</h3><p class="muted small">In Tally open <b>List of Accounts</b> (Ledgers) or <b>Stock Items</b> → Export (Alt+E) → format XML → import the file here. Excel/CSV also works (save Excel as CSV with columns like Ledger Name, GSTIN, Address, State, Mobile, Email — or Item Name, HSN, GST Rate, Unit, Qty, Rate).</p>
+      <div class="row gap wrap"><label class="btn b-ghost filebtn"><${Ic} n="user" s=${15}/> Import customer masters<input type="file" hidden accept=".xml,.csv,text/xml,text/csv" onChange=${(e) => e.target.files[0] && doImport(e.target.files[0], 'customers')}/></label>
+        <label class="btn b-ghost filebtn"><${Ic} n="box" s=${15}/> Import stock items<input type="file" hidden accept=".xml,.csv,text/xml,text/csv" onChange=${(e) => e.target.files[0] && doImport(e.target.files[0], 'items')}/></label></div>
+      <label class="chk"><input type="checkbox" checked=${!!v._upd} onChange=${(e) => setV(x => ({ ...x, _upd: e.target.checked }))}/> Also overwrite current stock quantity with Tally quantity</label>
+      ${imp && html`<p class="t-green small">✓ Customers: ${imp.customers_added} added, ${imp.customers_updated} updated · Stock items: ${imp.items_added} added, ${imp.items_updated} updated${imp.skipped ? ` · ${imp.skipped} other ledgers skipped` : ''}</p>`}
+      <p class="muted small">New stock items come in as <b>hidden</b> on the website — add photos & publish them from Admin → Products.</p></div>
+  </div><div class="col-stack">
+    <div class="card pad"><h3>Tally names (must match your Tally exactly)</h3><div class="form2">
+      ${L('tally_company', 'Company name in Tally', 'IT Paradise 2026-27')}${L('tally_debtors_group', 'Customer group', 'Sundry Debtors')}
+      ${L('tally_sales_ledger', 'Sales ledger (goods)', 'Sales')}${L('tally_service_ledger', 'Sales ledger (services)', 'Service Income')}
+      ${L('tally_cgst_ledger', 'CGST ledger', 'CGST')}${L('tally_sgst_ledger', 'SGST ledger', 'SGST')}${L('tally_igst_ledger', 'IGST ledger', 'IGST')}${L('tally_round_ledger', 'Round-off ledger', 'Round Off')}
+      ${L('tally_receipt_ledger', 'Bank ledger (UPI / card / NEFT)', 'Bank')}${L('tally_cash_ledger', 'Cash ledger', 'Cash')}
+      ${L('tally_sales_vchtype', 'Voucher type for GST invoice', 'Sales')}${L('tally_bos_vchtype', 'Voucher type for bill of supply', 'Sales')}</div>
+      <div class="savebar"><${Btn} onClick=${save}>Save Tally settings</${Btn}></div></div></div></div>`;
 }

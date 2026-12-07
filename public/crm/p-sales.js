@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useRef, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, STAGES, STAGE, SOURCES, CATS, LOST, localInput, waLink, Empty, auth, openFile } from './ui.js';
+import { html, useState, useEffect, useRef, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, STAGES, STAGE, SOURCES, CATS, LOST, localInput, waLink, Empty, auth, openFile , CustomerPicker, PartyForm } from './ui.js';
 
 const SRC_COL = { whatsapp: '#22C55E', website: '#1E9BE0', call: '#6366F1', indiamart: '#F59E0B', instagram: '#E1306C', facebook: '#1877F2', walkin: '#94A3B8', linkedin: '#0A66C2', google: '#EA4335', email: '#0EA5E9', reference: '#8B5CF6', manual: '#64748B' };
 
@@ -72,10 +72,13 @@ function Chat({ phone, user, onSent }) {
 // ================= Leads & pipeline =================
 export function NewLead({ onClose, onSaved, preset }) {
   const users = useApi(auth.user.role === 'owner' ? 'users' : null);
-  const [v, bind] = useForm({ source: 'walkin', ...preset });
+  const [v, bind, setV] = useForm({ source: 'walkin', ...preset }); const [party, setParty] = useState({ customer: null, site: null });
+  const onParty = (pt) => { setParty(pt); const c = pt.customer, st = pt.site; if (!c) return setV(x => ({ ...x, customer_id: null, site_id: null }));
+    setV(x => ({ ...x, customer_id: c.id, site_id: st ? st.id : null, company: c.company || '', name: (st && st.contact) || c.contact_person || c.name || x.name, phone: (st && st.phone) || c.phone || x.phone, city: (st && st.city) || c.city || x.city, email: c.email || x.email })); };
   const save = async () => { const r = await run(() => api('leads', { body: v })); if (r.duplicate) toast('Existing lead found — enquiry added to it', 'warn'); else toast('Lead created'); onSaved(r.lead); };
   return html`<${Modal} title="New lead" onClose=${onClose} foot=${html`<${Btn} kind="ghost" onClick=${onClose}>Cancel</${Btn}><${Btn} onClick=${save}>Save lead</${Btn}>`}>
-    <div class="form2"><${F} l="Name *"><input ...${bind('name')}/></${F}><${F} l="Mobile *"><input ...${bind('phone')} inputmode="tel"/></${F}>
+    <div class="mb"><${CustomerPicker} value=${party} onChange=${onParty} label="Existing company (optional)"/></div>
+    <div class="form2"><${F} l="Contact name *"><input ...${bind('name')}/></${F}><${F} l="Mobile *"><input ...${bind('phone')} inputmode="tel"/></${F}>
     <${F} l="Company"><input ...${bind('company')}/></${F}><${F} l="City"><input ...${bind('city')}/></${F}><${F} l="Email"><input ...${bind('email')}/></${F}>
     <${F} l="Source"><select ...${bind('source')}>${Object.entries(SOURCES).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select></${F}>
     <${F} l="Requirement" full><input ...${bind('need')} placeholder="8 IP cameras + NVR"/></${F}><${F} l="Quantity"><input ...${bind('quantity')}/></${F}><${F} l="Budget"><input ...${bind('budget')}/></${F}>
@@ -87,10 +90,35 @@ export function Leads({ user }) {
   const [newOpen, setNew] = useState(qparam('new') === '1');
   const L = useApi(`leads?category=${cat}&source=${src}&owner=${own}&q=${encodeURIComponent(q)}`, []);
   const users = useApi(user.role === 'owner' ? 'users' : null);
+  const [over, setOver] = useState(null); const [dragId, setDragId] = useState(null);
   const drop = async (id, stage) => {
+    id = +id; const cur = L.data && L.data.rows.find(x => x.id === id); if (!cur || cur.stage === stage) return;
     let lost_reason; if (stage === 'lost') { lost_reason = prompt('Lost reason: ' + LOST.join(' / '), 'Price high'); if (lost_reason == null) return; }
-    if (stage === 'won') { toast('Convert a quotation to order to mark Won', 'warn'); }
-    await run(() => patch('leads/' + id, { stage, lost_reason })); L.reload();
+    if (stage === 'won') { toast('Tip: converting a quotation to order marks the lead Won automatically', 'warn'); }
+    L.setData(d => ({ ...d, rows: d.rows.map(x => x.id === id ? { ...x, stage } : x) })); // move instantly
+    try { await patch('leads/' + id, { stage, lost_reason }); toast(`${cur.name} → ${STAGE[stage]}`); } catch (e) { toast(e.message, 'err'); L.reload(); }
+  };
+  // Drag & drop that works with mouse AND touch (long-press a card on phone/tablet, then drag to a column)
+  const startDrag = (e, r) => {
+    if (e.button) return; const el = e.currentTarget; const sx = e.clientX, sy = e.clientY; const touch = e.pointerType !== 'mouse';
+    let ready = !touch, moved = false, ghost = null; const board = el.closest('.board');
+    const timer = touch ? setTimeout(() => { ready = true; el.classList.add('lifting'); navigator.vibrate && navigator.vibrate(25); }, 320) : null;
+    const tm = (ev) => { if (ready) ev.preventDefault(); };
+    const move = (ev) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (!ready) { if (Math.hypot(dx, dy) > 10) { clearTimeout(timer); cleanup(); } return; }
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!moved) { moved = true; ghost = el.cloneNode(true); ghost.classList.add('drag-ghost'); ghost.style.width = el.offsetWidth + 'px'; document.body.appendChild(ghost); setDragId(r.id); }
+      ev.preventDefault(); ghost.style.transform = `translate(${ev.clientX - 30}px, ${ev.clientY - 20}px) rotate(2.5deg)`;
+      const col = document.elementFromPoint(ev.clientX, ev.clientY); const c = col && col.closest('[data-stage]'); setOver(c ? c.dataset.stage : null);
+      if (board) { const b = board.getBoundingClientRect(); if (ev.clientX > b.right - 60) board.scrollLeft += 18; else if (ev.clientX < b.left + 60) board.scrollLeft -= 18; }
+    };
+    const up = (ev) => {
+      clearTimeout(timer); const t = moved && document.elementFromPoint(ev.clientX, ev.clientY); const c = t && t.closest('[data-stage]'); const wasMoved = moved; cleanup();
+      if (wasMoved) { el.addEventListener('click', (ce) => { ce.preventDefault(); ce.stopPropagation(); }, { capture: true, once: true }); if (c) drop(r.id, c.dataset.stage); }
+    };
+    const cleanup = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); el.removeEventListener('touchmove', tm); if (ghost) ghost.remove(); el.classList.remove('lifting'); setOver(null); setDragId(null); };
+    addEventListener('pointermove', move, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', up); el.addEventListener('touchmove', tm, { passive: false });
   };
   return html`<div><div class="ph"><h1>Leads & pipeline</h1><div class="row gap"><${Tabs} tabs=${[['board', 'Board'], ['list', 'List']]} cur=${view} onChange=${setView}/><${Btn} icon="plus" onClick=${() => setNew(true)}>Add lead</${Btn}></div></div>
   <${Load} q=${L}>${(d) => { const counts = Object.fromEntries(d.cats.map(c => [c.category, c.c])); const all = d.cats.reduce((a, c) => a + c.c, 0);
@@ -99,12 +127,13 @@ export function Leads({ user }) {
       <${Search} value=${q} onInput=${setQ} ph="Name, phone, need"/>
       <select class="sel" value=${src} onChange=${(e) => setSrc(e.target.value)}><option value="">All sources</option>${Object.entries(SOURCES).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>
       ${users.data && html`<select class="sel" value=${own} onChange=${(e) => setOwn(e.target.value)}><option value="">All salespeople</option>${users.data.filter(u => u.role === 'sales').map(u => html`<option value=${u.id}>${u.name}</option>`)}</select>`}</div>
-    ${view === 'board' ? html`<div class="board">${STAGES.map(([s, l]) => { const items = d.rows.filter(r => r.stage === s); return html`<div class="col" onDragOver=${(e) => e.preventDefault()} onDrop=${(e) => drop(e.dataTransfer.getData('id'), s)}>
-      <div class="colh"><b>${l}</b><span>${items.length}</span></div>
-      ${items.map(r => html`<a class="lcard" href=${'#/leads/' + r.id} draggable="true" onDragStart=${(e) => e.dataTransfer.setData('id', r.id)}>
+    ${view === 'board' ? html`<p class="muted small board-tip">Drag a card to another column to change its stage (on phone: press & hold the card, then drag).</p><div class=${'board' + (dragId ? ' dragging' : '')}>${STAGES.map(([s, l]) => { const items = d.rows.filter(r => r.stage === s); return html`<div class=${'col' + (over === s ? ' over' : '')} data-stage=${s} onDragOver=${(e) => e.preventDefault()} onDrop=${(e) => { e.preventDefault(); drop(e.dataTransfer.getData('id'), s); }}>
+      <div class="colh"><b>${l}</b><span>${items.length}</span><small>${inr(items.reduce((a, x) => a + +(x.value || 0), 0), 1)}</small></div>
+      ${items.map(r => html`<a class=${'lcard' + (dragId === r.id ? ' is-drag' : '')} href=${'#/leads/' + r.id} draggable="false" onPointerDown=${(e) => startDrag(e, r)}>
         <b>${r.name}</b><small>${r.need || ''}${r.source ? ' · ' + (SOURCES[r.source] || r.source) : ''}</small>
         <div class="lc-f"><span class=${'src s-' + r.source}>${{ whatsapp: 'WA', website: 'Web', call: 'Call', indiamart: 'IM', instagram: 'IG', facebook: 'FB' }[r.source] || (SOURCES[r.source] || '').slice(0, 5)}</span>${r.priority === 'hot' && html`<span title="Hot">🔥</span>`}<b>${inr(r.value, 1)}</b></div>
-        ${user.role === 'owner' && r.owner_name && html`<small class="own">${r.owner_name}</small>`}</a>`)}</div>`; })}</div>`
+        ${user.role === 'owner' && r.owner_name && html`<small class="own">${r.owner_name}</small>`}</a>`)}
+      ${!items.length && html`<div class="col-empty">Drop here</div>`}</div>`; })}</div>`
       : html`<div class="card"><table class="tbl"><thead><tr><th>Lead</th><th>Need</th><th>Source</th><th>Owner</th><th>Stage</th><th>Value</th><th>Next follow-up</th><th>Created</th></tr></thead><tbody>
         ${d.rows.map(r => html`<tr onClick=${() => go('/leads/' + r.id)} class="click"><td><b>${r.name}</b><small>${r.phone || ''}</small></td><td>${r.need}</td><td>${SOURCES[r.source]}</td><td>${r.owner_name || '—'}</td><td><${Badge} s=${r.stage}/></td><td>${inr(r.value)}</td><td>${r.next_fu ? dt(r.next_fu, 1) : '—'}</td><td>${ago(r.created_at)}</td></tr>`)}</tbody></table></div>`}`; }}<//>
   ${newOpen && html`<${NewLead} onClose=${() => { setNew(false); history.replaceState(null, '', '#/leads'); }} onSaved=${(l) => { setNew(false); go('/leads/' + l.id); }}/>`}</div>`;
@@ -178,17 +207,15 @@ export function Followups({ user }) {
 export function Customers() {
   const [s, setS] = useState(''); const q = useApi('customers?q=' + encodeURIComponent(s));
   const [add, setAdd] = useState(false); const [v, bind] = useForm({});
-  return html`<div><div class="ph"><h1>Customers</h1><div class="row gap"><${Search} value=${s} onInput=${setS} ph="Name, phone, company"/><${Btn} icon="plus" onClick=${() => setAdd(true)}>Add customer</${Btn}></div></div>
+  return html`<div><div class="ph"><h1>Customers</h1><div class="row gap"><${Search} value=${s} onInput=${setS} ph="Name, phone, company"/><${Btn} icon="plus" onClick=${() => setAdd(true)}>Add company / customer</${Btn}></div></div>
   <${Load} q=${q}>${(rows) => html`<div class="card"><table class="tbl"><thead><tr><th>Customer</th><th>Phone</th><th>City</th><th>Type</th><th>Business</th><th>Outstanding</th></tr></thead><tbody>
-    ${rows.map(c => html`<tr class="click" onClick=${() => go('/customers/' + c.id)}><td><b>${c.name}</b><small>${c.company || ''}</small></td><td>${c.phone ? '+' + c.phone : ''}</td><td>${c.city}</td><td>${c.type}</td><td>${inr(c.business)}</td><td class=${+c.due > 0 ? 't-red' : ''}>${inr(c.due)}</td></tr>`)}</tbody></table></div>`}<//>
-  ${add && html`<${Modal} title="Add customer" onClose=${() => setAdd(false)} foot=${html`<${Btn} onClick=${async () => { await run(() => api('customers', { body: v }), 'Customer added'); setAdd(false); q.reload(); }}>Save</${Btn}>`}>
-    <div class="form2"><${F} l="Name"><input ...${bind('name')}/></${F}><${F} l="Company"><input ...${bind('company')}/></${F}><${F} l="Mobile"><input ...${bind('phone')}/></${F}><${F} l="Email"><input ...${bind('email')}/></${F}><${F} l="City"><input ...${bind('city')}/></${F}><${F} l="GSTIN"><input ...${bind('gstin')}/></${F}>
-    <${F} l="Address" full><input ...${bind('address')}/></${F}><${F} l="Type"><select ...${bind('type')}><option value="retail">Retail</option><option value="corporate">Corporate</option><option value="school">School</option><option value="factory">Factory</option><option value="hospital">Hospital</option><option value="government">Government</option></select></${F}></div><//>`}</div>`;
+    ${rows.map(c => html`<tr class="click" onClick=${() => go('/customers/' + c.id)}><td><b>${c.company || c.name}</b><small>${c.company ? (c.contact_person || c.name) : ''}</small></td><td>${c.phone ? '+' + c.phone : ''}</td><td>${c.city}</td><td>${c.type}</td><td>${inr(c.business)}</td><td class=${+c.due > 0 ? 't-red' : ''}>${inr(c.due)}</td></tr>`)}</tbody></table></div>`}<//>
+  ${add && html`<${PartyForm} onClose=${() => setAdd(false)} onSaved=${(c) => { setAdd(false); go('/customers/' + c.id); }}/>`}</div>`;
 }
 export function CustomerDetail({ id }) {
   const q = useApi('customers/' + id, [id]); const [tab, setTab] = useState('history'); const [edit, setEdit] = useState(false);
   return html`<${Load} q=${q}>${(d) => { const c = d.customer; return html`<div>
-    <div class="ph"><h1><a href="#/customers" class="back"><${Ic} n="back"/></a> ${c.name}${c.company ? ' · ' + c.company : ''}</h1><div class="row gap"><a class="btn b-pri" href=${'#/quotations/new?customer=' + c.id}>New quotation</a><${Btn} kind="ghost" onClick=${() => setEdit(true)}>Edit</${Btn}></div></div>
+    <div class="ph"><h1><a href="#/customers" class="back"><${Ic} n="back"/></a> ${c.company || c.name}${c.company && (c.contact_person || c.name) !== c.company ? html` <small class="muted">· ${c.contact_person || c.name}</small>` : ''}</h1><div class="row gap"><a class="btn b-pri" href=${'#/quotations/new?customer=' + c.id}>New quotation</a><a class="btn b-ghost" href=${'#/quotations/new?mode=invoice&customer=' + c.id}>New invoice</a><${Btn} kind="ghost" onClick=${() => setEdit(true)}>Edit</${Btn}></div></div>
     <div class="kpis sm"><${Kpi} l="Mobile" v=${c.phone ? '+' + c.phone : '—'}/><${Kpi} l="City" v=${c.city || '—'}/><${Kpi} l="GSTIN" v=${c.gstin || '—'}/><${Kpi} l="Orders" v=${d.orders.length}/><${Kpi} l="Business" v=${inr(d.orders.reduce((a, o) => a + +o.total, 0), 1)}/><${Kpi} l="Outstanding" v=${inr(d.invoices.reduce((a, i) => a + (i.total - i.paid), 0))} tone="red"/></div>
     <${Tabs} tabs=${[['history', 'History'], ['sites', 'Sites / locations'], ['ledger', 'Ledger'], ['assets', 'Equipment & warranty'], ['service', 'Service & AMC']]} cur=${tab} onChange=${setTab}/>
     <div class="card pad mt">${tab === 'history' ? html`<div class="g3c">
@@ -203,8 +230,8 @@ export function CustomerDetail({ id }) {
 }
 function EditCustomer({ c, onClose }) {
   const [v, bind] = useForm(c);
-  return html`<${Modal} title="Edit customer" onClose=${onClose} foot=${html`<${Btn} onClick=${async () => { await run(() => patch('customers/' + c.id, v), 'Saved'); onClose(); }}>Save</${Btn}>`}>
-  <div class="form2">${['name', 'company', 'phone', 'email', 'city', 'gstin'].map(k => html`<${F} l=${k}><input ...${bind(k)}/></${F}>`)}<${F} l="Address" full><input ...${bind('address')}/></${F}></div><//>`;
+  return html`<${Modal} title="Edit company / party master" onClose=${onClose} foot=${html`<${Btn} onClick=${async () => { await run(() => patch('customers/' + c.id, v), 'Saved'); onClose(); }}>Save</${Btn}>`}>
+  <div class="form2">${[['company', 'Company / party name (on all documents)'], ['contact_person', 'Contact person'], ['name', 'Customer / contact name'], ['phone', 'Mobile'], ['email', 'Email'], ['gstin', 'GSTIN'], ['city', 'City'], ['state', 'State'], ['pincode', 'PIN'], ['pan', 'PAN'], ['tally_name', 'Tally ledger name (if different)']].map(([k, l]) => html`<${F} l=${l}><input ...${bind(k)}/></${F}>`)}<${F} l="Billing address" full><input ...${bind('address')}/></${F}></div><//>`;
 }
 
 function Sites({ cid }) {

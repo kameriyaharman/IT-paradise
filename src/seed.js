@@ -107,10 +107,55 @@ async function seedV2() { // client feedback round — safe on existing installs
   await setSetting('v2', '1');
 }
 
+
+const NAV_DEFAULT = [
+  { label: 'Home', url: '/', kind: 'link', on: true }, { label: 'Products', url: '/products', kind: 'products', on: true },
+  { label: 'Solutions', url: '/solutions', kind: 'solutions', on: true }, { label: 'Brands', url: '/brands', kind: 'brands', on: true },
+  { label: 'About Us', url: '/about', kind: 'about', on: true }, { label: 'Support', url: '/support', kind: 'support', on: true },
+  { label: 'Contact', url: '/contact', kind: 'link', on: true }];
+const CAT_CODES = { 'business-computing': 'COMP', 'video-surveillance': 'CCTV', 'enterprise-networking': 'NET', 'access-attendance': 'ACS', 'power-backup': 'PWR', 'print-display': 'PRD' };
+const CAT_INTRO = {
+  'business-computing': 'Business laptops, desktops, workstations and monitors from leading brands — configured, installed and supported by our team. We help offices, schools and professionals choose the right specification for their budget, with GST billing, warranty support and on-site service.',
+  'video-surveillance': 'Complete CCTV and video surveillance — IP and HD cameras, PTZ, Wi-Fi/4G cameras, NVR/DVR and storage. We survey your site, design camera positions, install with clean cabling and set up mobile viewing, with AMC support after installation.',
+  'enterprise-networking': 'Switches, routers, Wi-Fi access points, racks and structured cabling for offices, campuses, hotels and factories. Planned, installed, tested and documented by certified engineers.',
+  'access-attendance': 'Face and biometric attendance, RFID card access, door locks and video door phones — integrated with payroll-friendly reports and installed on site.',
+  'power-backup': 'Online and line-interactive UPS, inverters and batteries sized for your load — protecting computers, servers, CCTV and networks from power cuts.',
+  'print-display': 'Printers, multifunction devices, projectors and interactive flat panels for offices, classrooms and meeting rooms — with installation and toner/service support.',
+};
+const subCode = (t) => { const w = String(t).replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean); return (w.length > 1 ? w.map(x => x[0]).join('') : (w[0] || 'GEN').slice(0, 3)).toUpperCase().slice(0, 4); };
+async function seedV3() { // client feedback round 2
+  const s = await getSettings(true);
+  if (s.v3 === '1') return;
+  const defaults = {
+    nav_menu: JSON.stringify(NAV_DEFAULT), sku_pattern: '{CAT}-{TYPE}-{FEAT}-{SEQ}', sku_seq_digits: '3', logo_height: '44', logo_height_mobile: '34',
+    layout_header: 'classic', layout_width: 'boxed', layout_cols: '5', layout_cards: 'shadow', layout_radius: 'rounded', layout_footer: 'dark', layout_topbar: '1', layout_catbar: '1',
+    dealer_enabled: '1', dealer_payment_terms: '100% advance', catalogue_price: 'retail', tally_company: '', tally_sales_ledger: 'Sales', tally_service_ledger: 'Service Income',
+    tally_cgst_ledger: 'CGST', tally_sgst_ledger: 'SGST', tally_igst_ledger: 'IGST', tally_receipt_ledger: 'Bank', tally_debtors_group: 'Sundry Debtors', tally_auto: '0',
+    bos_prefix: 'BOS', review_min_rating: '4',
+  };
+  for (const [k, v] of Object.entries(defaults)) if (s[k] == null || s[k] === '') await setSetting(k, v);
+  if (!s.home_sections || !s.home_sections.includes('reviews')) {
+    let hs = []; try { hs = JSON.parse(s.home_sections || '[]'); } catch (e) { }
+    const i = hs.findIndex(x => x.k === 'how'); hs.splice(i < 0 ? hs.length : i, 0, { k: 'reviews', on: true });
+    await setSetting('home_sections', JSON.stringify(hs));
+  }
+  for (const c of await q('SELECT * FROM categories')) {
+    const codes = {}; (c.subtypes || '').split(',').filter(Boolean).forEach(t => { codes[t.trim()] = subCode(t); });
+    await q(`UPDATE categories SET code=coalesce(code,$2), intro=coalesce(intro,$3), subtype_codes=CASE WHEN subtype_codes IS NULL OR subtype_codes='{}'::jsonb THEN $4 ELSE subtype_codes END WHERE id=$1`,
+      [c.id, CAT_CODES[c.slug] || c.slug.slice(0, 4).toUpperCase(), CAT_INTRO[c.slug] || c.blurb, JSON.stringify(codes)]);
+  }
+  for (const b of await q('SELECT id,name FROM brands WHERE slug IS NULL')) await q('UPDATE brands SET slug=$2 WHERE id=$1', [b.id, b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')]);
+  // One home banner per category (admin can add a video / image to each)
+  if (!(await one('SELECT 1 FROM banners WHERE category_id IS NOT NULL LIMIT 1'))) {
+    for (const c of await q('SELECT * FROM categories ORDER BY sort')) await q('INSERT INTO banners(title,subtitle,link,active,sort,category_id,button) VALUES($1,$2,$3,true,$4,$5,$6)', [c.name, c.blurb, '/products/' + c.slug, c.sort, c.id, 'Explore ' + c.name]);
+  }
+  await setSetting('v3', '1');
+}
+
 async function seed() {
   await seedAutomations();
   const s = await getSettings(true);
-  if (s.seeded === '1') { await seedV2().catch(e => console.error('[seedV2]', e.message)); return; }
+  if (s.seeded === '1') { await seedV2().catch(e => console.error('[seedV2]', e.message)); await seedV3().catch(e => console.error('[seedV3]', e.message)); return; }
   console.log('[seed] first run — seeding');
   const defaults = {
     company_name: 'IT PARADISE', tagline: 'Technology, integrated. Since 2006.', city: 'Bhilwara, Rajasthan', address: 'Bhilwara, Rajasthan',
@@ -165,6 +210,7 @@ async function seed() {
   if (process.env.SEED_DEMO !== '0') await seedDemo();
   await setSetting('seeded', '1');
   await seedV2();
+  await seedV3();
 }
 
 async function seedDemo() {

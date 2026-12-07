@@ -1,0 +1,20 @@
+<%- include('partials/header') %>
+<% const carts = {'business-computing':'laptop','video-surveillance':'dome','enterprise-networking':'ap','access-attendance':'attendance','power-backup':'ups','print-display':'mfp'}; %>
+<div class="wrap sec-sm">
+  <nav class="crumbs"><a href="/">Home</a> <%- icon('right', 12) %> <span>All Categories</span></nav>
+  <div class="list-head"><div><div class="eyebrow">SHOP BY CATEGORY</div><h1 class="h1">All Categories</h1><p class="muted"><%= categories.reduce((a, c) => a + c.count, 0) %> products across <%= categories.length %> categories · supply + installation + support</p></div>
+    <div class="list-tools"><a class="btn btn-sm btn-outline" href="/catalogue/all.pdf" target="_blank"><%- icon('download', 14) %> Full Catalogue (PDF)</a><a class="btn btn-sm btn-navy" href="/products"><%- icon('grid', 14) %> All Products</a></div></div>
+  <div class="allcats" data-edit="/admin#/categories" data-edit-label="Categories">
+    <% categories.forEach(c => { %>
+    <div class="allcat rv">
+      <a href="/products/<%= c.slug %>" class="ac-img"><% if (c.image_id || c.banner_id) { %><img src="/media/<%= c.image_id || c.banner_id %>" alt="<%= c.name %>" loading="lazy"><% } else { %><%- art(carts[c.slug] || 'laptop') %><% } %></a>
+      <div class="ac-body">
+        <a href="/products/<%= c.slug %>" class="ac-name"><%= c.name %></a>
+        <p class="muted small"><%= c.blurb %></p>
+        <div class="ac-types"><% (c.subtypes || '').split(',').filter(Boolean).forEach(t => { %><a href="/products/<%= c.slug %>?type=<%= encodeURIComponent(t.trim()) %>"><%= t.trim() %></a><% }) %></div>
+        <div class="ac-foot"><span class="muted small"><%= c.count %> products</span><a class="btn btn-sm btn-primary" href="/products/<%= c.slug %>">View <%- icon('arrow', 13) %></a><a class="btn btn-sm btn-outline btn-ic" title="Download catalogue" href="/catalogue/<%= c.slug %>.pdf" target="_blank"><%- icon('download', 14) %></a></div>
+      </div>
+    </div><% }) %>
+  </div>
+</div>
+<%- include('partials/footer') %>

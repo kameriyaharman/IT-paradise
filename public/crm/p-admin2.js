@@ -1,0 +1,167 @@
+// Website admin — round 2: categories (landing page + video + SKU codes), menu & page positions, reviews, dealers, catalogue, website guide
+import { html, useState, useEffect, api, put, del, useApi, Load, Ic, Badge, inr, dt, go, toast, run, Btn, Modal, F, useForm, Empty, openFile, auth } from './ui.js';
+
+async function upload(files) { const fd = new FormData(); [...files].forEach(f => fd.append('files', f)); return (await api('/api/cms/media', { body: fd })).ids; }
+const typeCode = (t) => { const w = String(t || '').replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean); return (w.length > 1 ? w.map(x => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase().slice(0, 4); };
+
+// ================= Categories =================
+export function Categories() {
+  const q = useApi('/api/cms/categories'); const p = useApi('/api/cms/products');
+  const move = async (rows, i, d) => { const j = i + d; if (j < 0 || j >= rows.length) return; const r = [...rows]; [r[i], r[j]] = [r[j], r[i]]; await Promise.all(r.map((c, k) => put('/api/cms/categories/' + c.id, { sort: k + 1 }))); q.reload(); };
+  return html`<div><div class="ph"><h1>Categories</h1><div class="row gap"><a class="btn b-ghost" href="/categories" target="_blank"><${Ic} n="ext" s=${15}/> View all categories page</a><a class="btn b-pri" href="#/categories/new"><${Ic} n="plus" s=${16}/> Add category</a></div></div>
+    <p class="muted">Each category has its own landing page (banner / video, introduction, types) and its own PDF catalogue. Order here = order in menu, category strip and home page.</p>
+    <${Load} q=${q}>${(rows) => html`<div class="card mt"><table class="tbl"><thead><tr><th>Order</th><th>Category</th><th>SKU code</th><th>Types</th><th>Banner / video</th><th>Products</th><th></th></tr></thead><tbody>
+      ${rows.map((c, i) => html`<tr><td class="nowrap"><button class="icbtn" disabled=${i === 0} onClick=${() => move(rows, i, -1)}>↑</button><button class="icbtn" disabled=${i === rows.length - 1} onClick=${() => move(rows, i, 1)}>↓</button></td>
+        <td class="click" onClick=${() => go('/categories/' + c.id)}><b>${c.name}</b><small>/products/${c.slug}</small></td><td><code>${c.code || '—'}</code></td><td class="clip">${(c.subtypes || '').split(',').filter(Boolean).length} types</td>
+        <td>${c.video_id || c.video_url ? '🎬 Video' : c.banner_id ? '🖼 Banner' : html`<span class="muted">Illustration</span>`}</td><td>${(p.data || []).filter(x => x.category_id === c.id).length}</td>
+        <td class="nowrap"><a class="icbtn" href=${'#/categories/' + c.id}><${Ic} n="edit" s=${15}/></a><a class="icbtn" target="_blank" href=${'/products/' + c.slug}><${Ic} n="ext" s=${15}/></a><button class="icbtn" title="Download catalogue" onClick=${() => openFile('/api/cms/catalogue?category=' + c.slug)}><${Ic} n="download" s=${15}/></button></td></tr>`)}</tbody></table></div>`}<//></div>`;
+}
+export function CategoryEdit({ id }) {
+  const isNew = id === 'new';
+  const [v, bind, setV] = useForm({ name: '', slug: '', blurb: '', intro: '', subtypes: '', code: '', subtype_codes: {}, sort: 10 });
+  useEffect(() => { if (!isNew) api('/api/cms/categories').then(rows => { const c = rows.find(x => x.id === +id); if (c) setV({ ...c, subtype_codes: c.subtype_codes || {} }); }); }, [id]);
+  const types = String(v.subtypes || '').split(',').map(x => x.trim()).filter(Boolean);
+  const setTypes = (arr) => setV(x => ({ ...x, subtypes: arr.join(',') }));
+  const setCode = (t, c) => setV(x => ({ ...x, subtype_codes: { ...(x.subtype_codes || {}), [t]: c.toUpperCase().replace(/[^A-Z0-9]/g, '') } }));
+  const up = async (k, files, maxMb) => { const f = files[0]; if (f && maxMb && f.size > maxMb * 1048576) return toast(`File is larger than ${maxMb} MB`, 'err'); if (/video/.test(f && f.type)) toast('Uploading video…', 'warn'); const [mid] = await run(() => upload(files)); setV(x => ({ ...x, [k]: mid })); };
+  const save = async () => {
+    if (!v.name) return toast('Name required', 'err');
+    const codes = {}; types.forEach(t => { codes[t] = (v.subtype_codes || {})[t] || typeCode(t); });
+    const body = { ...v, subtype_codes: codes };
+    const r = await run(() => isNew ? api('/api/cms/categories', { body }) : put('/api/cms/categories/' + id, body), 'Category saved — live on website');
+    if (isNew) go('/categories/' + r.id); else setV(x => ({ ...x, ...r }));
+  };
+  const [nt, setNt] = useState('');
+  return html`<div><div class="ph"><h1><a href="#/categories" class="back"><${Ic} n="back"/></a> ${isNew ? 'New category' : v.name}</h1>${!isNew && html`<a class="btn b-ghost" target="_blank" href=${'/products/' + v.slug}><${Ic} n="ext" s=${15}/> View landing page</a>`}</div>
+  <div class="g2c wide-l"><div class="col-stack">
+    <div class="card pad"><h3>Category details</h3><div class="form2">
+      <${F} l="Name"><input ...${bind('name')}/></${F}><${F} l="URL slug"><input ...${bind('slug')} placeholder="auto from name"/></${F}>
+      <${F} l="Short line (menu, cards, banner)" full><input ...${bind('blurb')}/></${F}>
+      <${F} l="Landing page introduction (blank line = new paragraph)" full><textarea rows="6" ...${bind('intro')}></textarea></${F}></div></div>
+    <div class="card pad"><h3>Types & SKU codes</h3>
+      <p class="muted small">SKU = <b>${v.code || 'CAT'}</b>-<b>TYPE</b>-<b>FEATURE</b>-<b>001</b> — e.g. <code>${(v.code || 'CCTV')}-${(types[0] && ((v.subtype_codes || {})[types[0]] || typeCode(types[0]))) || 'IPC'}-4MP-001</code></p>
+      <div class="form2"><${F} l="Category SKU code (2–6 letters)"><input ...${bind('code')} onInput=${(e) => setV(x => ({ ...x, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) }))}/></${F}></div>
+      <table class="tbl sm"><thead><tr><th>Type (shown on website)</th><th>SKU type code</th><th></th></tr></thead><tbody>
+        ${types.map((t, i) => html`<tr><td><input value=${t} onChange=${(e) => { const a = [...types]; const old = a[i]; a[i] = e.target.value.trim(); setTypes(a); setV(x => { const c = { ...(x.subtype_codes || {}) }; c[a[i]] = c[old]; delete c[old]; return { ...x, subtype_codes: c }; }); }}/></td>
+          <td><input class="w" value=${(v.subtype_codes || {})[t] || typeCode(t)} onInput=${(e) => setCode(t, e.target.value)}/></td>
+          <td class="nowrap"><button class="icbtn" disabled=${i === 0} onClick=${() => { const a = [...types]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; setTypes(a); }}>↑</button><button class="icbtn" onClick=${() => setTypes(types.filter((_, j) => j !== i))}><${Ic} n="x" s=${14}/></button></td></tr>`)}</tbody></table>
+      <div class="row gap mt"><input placeholder="New type e.g. Bullet camera" value=${nt} onInput=${(e) => setNt(e.target.value)}/><${Btn} sm kind="ghost" icon="plus" onClick=${() => { if (nt.trim()) { setTypes([...types, nt.trim()]); setNt(''); } }}>Add type</${Btn}></div>
+      <p class="muted small mt">Waiting for your SKU Excel? Send it and we will load every category/type/feature code exactly as in the sheet. Existing products can be (re)numbered from Products → ⚙ Auto SKU.</p></div>
+  </div><div class="col-stack">
+    <div class="card pad"><h3>Landing page banner & video</h3>
+      <p class="muted small">Shown at the top of the category page. Video plays muted on loop (MP4 up to 50 MB, or a YouTube link). The image is used as poster / fallback.</p>
+      <${F} l="Banner video (MP4)">${v.video_id ? html`<div class="row gap"><video class="thumbvid" src=${'/media/' + v.video_id} muted controls></video><button class="btn b-ghost sm" onClick=${() => setV(x => ({ ...x, video_id: null }))}>Remove</button></div>` : ''}<input type="file" accept="video/mp4,video/webm,video/*" onChange=${(e) => up('video_id', e.target.files, 50)}/></${F}>
+      <${F} l="Or video link (YouTube / MP4 URL)"><input ...${bind('video_url')} placeholder="https://youtu.be/…"/></${F}>
+      <${F} l="Banner image (wide, 1920×640)"><div class="row gap">${v.banner_id && html`<img class="thumbimg big" src=${'/media/' + v.banner_id}/>`}<input type="file" accept="image/*" onChange=${(e) => up('banner_id', e.target.files, 10)}/>${v.banner_id && html`<button class="btn b-ghost sm" onClick=${() => setV(x => ({ ...x, banner_id: null }))}>Remove</button>`}</div></${F}>
+      <${F} l="Category tile image (home & all-categories page)"><div class="row gap">${v.image_id && html`<img class="thumbimg big" src=${'/media/' + v.image_id}/>`}<input type="file" accept="image/*" onChange=${(e) => up('image_id', e.target.files, 10)}/>${v.image_id && html`<button class="btn b-ghost sm" onClick=${() => setV(x => ({ ...x, image_id: null }))}>Remove</button>`}</div></${F}></div>
+    <div class="card pad"><h3>Position</h3><${F} l="Order (lower = first)"><input type="number" ...${bind('sort')}/></${F}><p class="muted small">Tip: use ↑ ↓ on the categories list.</p></div>
+    <div class="row gap"><${Btn} onClick=${save}>Save category</${Btn}>${!isNew && html`<${Btn} kind="ghost" icon="download" onClick=${() => openFile('/api/cms/catalogue?category=' + v.slug)}>PDF catalogue</${Btn}><${Btn} kind="ghost" icon="trash" onClick=${async () => { if (confirm('Delete this category? Products must be moved first.')) { await run(() => del('/api/cms/categories/' + id), 'Deleted'); go('/categories'); } }}>Delete</${Btn}>`}</div>
+  </div></div></div>`;
+}
+
+// ================= Menu & page positions =================
+const KINDS = { link: 'Simple link', products: 'Products (mega menu with categories)', solutions: 'Solutions dropdown', brands: 'Brands dropdown', support: 'Support dropdown', about: 'About dropdown' };
+export function MenuEditor() {
+  const s = useApi('/api/cms/settings'); const pages = useApi('/api/cms/pages');
+  const [items, setItems] = useState(null);
+  useEffect(() => { if (s.data) { try { setItems(JSON.parse(s.data.nav_menu || '[]')); } catch (e) { setItems([]); } } }, [s.data]);
+  if (!items) return html`<div class="spin"><span></span></div>`;
+  const upd = (i, k, val) => setItems(a => a.map((x, j) => j === i ? { ...x, [k]: val } : x));
+  const mv = (i, d) => setItems(a => { const r = [...a]; const j = i + d; if (j < 0 || j >= r.length) return r; [r[i], r[j]] = [r[j], r[i]]; return r; });
+  const save = () => run(() => put('/api/cms/settings', { nav_menu: JSON.stringify(items) }), 'Menu saved — live on website');
+  return html`<div><div class="ph"><h1>Menu & page positions</h1><a class="btn b-ghost" href="/" target="_blank"><${Ic} n="ext" s=${15}/> View website</a></div>
+    <div class="g2c wide-l"><div class="card pad"><h3>Main menu (header)</h3><p class="muted small">Drag order with ↑ ↓, rename, hide, or add links to any page. Dropdown menus fill themselves from categories, sectors and brands.</p>
+      ${items.map((m, i) => html`<div class="menu-row"><label class="switch"><input type="checkbox" checked=${m.on !== false} onChange=${(e) => upd(i, 'on', e.target.checked)}/><span></span></label>
+        <input class="w" value=${m.label} onInput=${(e) => upd(i, 'label', e.target.value)} placeholder="Label"/><input class="grow" value=${m.url} onInput=${(e) => upd(i, 'url', e.target.value)} placeholder="/page/…"/>
+        <select value=${m.kind || 'link'} onChange=${(e) => upd(i, 'kind', e.target.value)}>${Object.entries(KINDS).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>
+        <button class="icbtn" onClick=${() => mv(i, -1)}>↑</button><button class="icbtn" onClick=${() => mv(i, 1)}>↓</button><button class="icbtn" onClick=${() => setItems(a => a.filter((_, j) => j !== i))}><${Ic} n="x" s=${14}/></button></div>`)}
+      <div class="row gap mt"><${Btn} sm kind="ghost" icon="plus" onClick=${() => setItems(a => [...a, { label: 'New link', url: '/', kind: 'link', on: true }])}>Add link</${Btn}>
+        <select class="sel" value="" onChange=${(e) => { const p = (pages.data || []).find(x => x.slug === e.target.value); if (p) setItems(a => [...a, { label: p.title, url: '/page/' + p.slug, kind: 'link', on: true }]); }}><option value="">+ Add a page…</option>${(pages.data || []).map(p => html`<option value=${p.slug}>${p.title}</option>`)}<option value="__">—</option></select></div>
+      <div class="savebar"><${Btn} onClick=${save}>Save menu</${Btn}></div></div>
+    <div class="col-stack"><div class="card pad"><h3>Other positions</h3><div class="lrow"><div><b>Home page sections</b><small>Order & on/off of banner slider, categories, solutions, best sellers, reviews…</small></div><a class="btn b-ghost sm" href="#/appearance">Edit</a></div>
+      <div class="lrow"><div><b>Categories order</b><small>Menu, category strip, home, catalogue</small></div><a class="btn b-ghost sm" href="#/categories">Edit</a></div>
+      <div class="lrow"><div><b>Home banner order</b><small>Slider order</small></div><a class="btn b-ghost sm" href="#/banners">Edit</a></div>
+      <div class="lrow"><div><b>Industries order</b><small>Solutions dropdown & home</small></div><a class="btn b-ghost sm" href="#/sectors">Edit</a></div>
+      <div class="lrow"><div><b>Brands order</b><small>Brands dropdown & page</small></div><a class="btn b-ghost sm" href="#/brands">Edit</a></div>
+      <div class="lrow"><div><b>Header & page layout</b><small>Header style, width, products per row</small></div><a class="btn b-ghost sm" href="#/appearance">Edit</a></div></div></div></div></div>`;
+}
+
+// ================= Google reviews =================
+export function Reviews() {
+  const q = useApi('/api/cms/reviews'); const s = useApi('/api/cms/settings'); const [ed, setEd] = useState(null); const [cfg, setCfg] = useState(null);
+  useEffect(() => { if (s.data) setCfg({ google_places_key: s.data.google_places_key || '', google_place_id: s.data.google_place_id || '', review_link: s.data.review_link || '', google_rating: s.data.google_rating || '', google_rating_count: s.data.google_rating_count || '' }); }, [s.data]);
+  const toggle = async (r) => { await put('/api/cms/reviews/' + r.id, { show: !r.show }); q.reload(); };
+  return html`<div><div class="ph"><h1>Google reviews</h1><div class="row gap"><a class="btn b-ghost" href="/#" target="_blank"><${Ic} n="ext" s=${15}/> View on home page</a><${Btn} icon="plus" onClick=${() => setEd({ rating: 5, show: true, source: 'google' })}>Add review</${Btn}></div></div>
+    <p class="muted">Only reviews with <b>Show</b> ticked appear on the website (home page → “What our customers say”). Choose your best ones.</p>
+    <div class="g2c wide-l"><${Load} q=${q}>${(rows) => html`<div class="card">${rows.length ? html`<table class="tbl"><thead><tr><th>Show</th><th>Customer</th><th>Rating</th><th>Review</th><th></th></tr></thead><tbody>
+      ${rows.map(r => html`<tr><td><label class="switch"><input type="checkbox" checked=${r.show} onChange=${() => toggle(r)}/><span></span></label></td><td><b>${r.author}</b><small>${r.review_date || ''} · ${r.source}</small></td><td class="nowrap">${'★'.repeat(r.rating)}<span class="muted">${'★'.repeat(5 - r.rating)}</span></td><td class="clip">${r.text}</td>
+        <td class="nowrap"><button class="icbtn" onClick=${() => setEd(r)}><${Ic} n="edit" s=${15}/></button><button class="icbtn" onClick=${async () => { if (confirm('Delete review?')) { await del('/api/cms/reviews/' + r.id); q.reload(); } }}><${Ic} n="trash" s=${15}/></button></td></tr>`)}</tbody></table>` : html`<${Empty}>No reviews yet — fetch from Google or add your best reviews manually (copy from your Google Business profile).<//>`}</div>`}<//>
+    ${cfg && html`<div class="col-stack"><div class="card pad"><h3>Fetch from Google</h3><p class="muted small">Needs a Google Cloud <b>Places API (New)</b> key and your Place ID (find it at developers.google.com/maps/documentation/places/web-service/place-id). Google returns your 5 most relevant reviews; new ones come in hidden — tick Show to publish.</p>
+      <${F} l="Places API key"><input type="password" value=${cfg.google_places_key} onInput=${(e) => setCfg({ ...cfg, google_places_key: e.target.value })}/></${F}><${F} l="Place ID"><input value=${cfg.google_place_id} onInput=${(e) => setCfg({ ...cfg, google_place_id: e.target.value })} placeholder="ChIJ…"/></${F}>
+      <${F} l="“Write a review” link"><input value=${cfg.review_link} onInput=${(e) => setCfg({ ...cfg, review_link: e.target.value })} placeholder="https://g.page/r/…/review"/></${F}>
+      <div class="form2"><${F} l="Overall rating (shown)"><input value=${cfg.google_rating} onInput=${(e) => setCfg({ ...cfg, google_rating: e.target.value })} placeholder="4.8"/></${F}><${F} l="Total reviews"><input value=${cfg.google_rating_count} onInput=${(e) => setCfg({ ...cfg, google_rating_count: e.target.value })} placeholder="250"/></${F}></div>
+      <div class="row gap"><${Btn} kind="ghost" onClick=${() => run(() => put('/api/cms/settings', cfg), 'Saved')}>Save</${Btn}><${Btn} icon="download" onClick=${async () => { await put('/api/cms/settings', cfg); const r = await run(() => api('/api/cms/reviews/fetch-google', { body: {} })); toast(`${r.added} new review(s) fetched · rating ${r.rating || '-'}`); q.reload(); }}>Fetch now</${Btn}></div></div></div>`}</div>
+    ${ed && html`<${ReviewEdit} r=${ed} onClose=${() => setEd(null)} onDone=${() => { setEd(null); q.reload(); }}/>`}</div>`;
+}
+function ReviewEdit({ r, onClose, onDone }) {
+  const [v, bind, setV] = useForm(r);
+  return html`<${Modal} title=${r.id ? 'Edit review' : 'Add review'} onClose=${onClose} foot=${html`<${Btn} onClick=${async () => { if (!v.author) return toast('Name required', 'err'); await run(() => r.id ? put('/api/cms/reviews/' + r.id, v) : api('/api/cms/reviews', { body: v }), 'Saved'); onDone(); }}>Save</${Btn}>`}>
+    <div class="form2"><${F} l="Customer name"><input ...${bind('author')}/></${F}><${F} l="Rating"><select value=${v.rating} onChange=${(e) => setV(x => ({ ...x, rating: +e.target.value }))}>${[5, 4, 3, 2, 1].map(n => html`<option value=${n}>${'★'.repeat(n)}</option>`)}</select></${F}>
+    <${F} l="Review text" full><textarea rows="5" ...${bind('text')}></textarea></${F}><${F} l="When (e.g. 2 months ago)"><input ...${bind('review_date')}/></${F}><${F} l="Photo URL (optional)"><input ...${bind('photo_url')}/></${F}>
+    <label class="chk"><input type="checkbox" ...${bind('show', 'check')}/> Show on website</label></div><//>`;
+}
+
+// ================= Dealers =================
+export function Dealers() {
+  const q = useApi('/api/cms/dealers'); const [ed, setEd] = useState(null); const s = useApi('/api/cms/settings');
+  return html`<div><div class="ph"><h1>Dealers</h1><div class="row gap"><a class="btn b-ghost" href="/dealer/login?tab=register" target="_blank"><${Ic} n="ext" s=${15}/> Dealer registration page</a><${Btn} icon="plus" onClick=${() => setEd({ status: 'approved' })}>Add dealer</${Btn}></div></div>
+    <p class="muted">Dealers register on the website (Dealer Login → Register). After you <b>approve</b>, they see the <b>Dealer price</b> of each product (set in Products), add to cart and place orders — orders come straight into CRM → Orders.</p>
+    ${s.data && html`<div class="card pad mt row gap"><label class="chk"><input type="checkbox" checked=${s.data.dealer_enabled !== '0'} onChange=${async (e) => { await run(() => put('/api/cms/settings', { dealer_enabled: e.target.checked ? '1' : '0' }), 'Saved'); s.reload(); }}/> Dealer login on website</label>
+      <span class="muted small">Default payment terms</span><select class="sel" value=${s.data.dealer_payment_terms || '100% advance'} onChange=${async (e) => { await run(() => put('/api/cms/settings', { dealer_payment_terms: e.target.value }), 'Saved'); s.reload(); }}>${['100% advance', '50% advance', 'On delivery', '15 days credit', '30 days credit'].map(x => html`<option>${x}</option>`)}</select></div>`}
+    <${Load} q=${q}>${(rows) => html`<div class="card mt">${rows.length ? html`<table class="tbl"><thead><tr><th>Firm</th><th>Contact</th><th>City / GSTIN</th><th>Orders</th><th>Business</th><th>Terms</th><th>Status</th><th></th></tr></thead><tbody>
+      ${rows.map(d => html`<tr><td><b>${d.firm}</b><small>since ${dt(d.created_at)}</small></td><td>${d.name}<small>${d.phone ? '+' + d.phone : ''} · ${d.email}</small></td><td>${d.city || '—'}<small>${d.gstin || ''}</small></td><td>${d.orders}</td><td>${inr(d.business)}</td><td>${d.payment_terms}</td>
+        <td><${Badge} s=${d.status === 'approved' ? 'active' : d.status === 'pending' ? 'pending_approval' : 'cancelled'}>${d.status}<//></td>
+        <td class="nowrap">${d.status === 'pending' && html`<${Btn} sm kind="green" onClick=${async () => { await run(() => put('/api/cms/dealers/' + d.id, { status: 'approved' }), 'Approved — dealer notified on WhatsApp'); q.reload(); }}>Approve</${Btn}>`}<button class="icbtn" onClick=${() => setEd(d)}><${Ic} n="edit" s=${15}/></button>${d.customer_id && html`<a class="icbtn" href=${'/crm#/customers/' + d.customer_id} title="Open in CRM"><${Ic} n="ext" s=${15}/></a>`}</td></tr>`)}</tbody></table>` : html`<${Empty}>No dealers yet. Share your registration link: ${location.origin}/dealer/login?tab=register<//>`}</div>`}<//>
+    ${ed && html`<${DealerEdit} d=${ed} onClose=${() => setEd(null)} onDone=${() => { setEd(null); q.reload(); }}/>`}</div>`;
+}
+function DealerEdit({ d, onClose, onDone }) {
+  const [v, bind] = useForm({ ...d, password: '' });
+  const save = async () => {
+    if (d.id) await run(() => put('/api/cms/dealers/' + d.id, v), 'Saved');
+    else { const r = await run(() => api('/api/cms/dealers', { body: v })); await put('/api/cms/dealers/' + r.id, { status: v.status || 'approved', payment_terms: v.payment_terms }); toast('Dealer created'); }
+    onDone();
+  };
+  return html`<${Modal} title=${d.id ? d.firm : 'Add dealer'} onClose=${onClose} foot=${html`<${Btn} onClick=${save}>Save</${Btn}>`}><div class="form2">
+    <${F} l="Firm"><input ...${bind('firm')}/></${F}><${F} l="GSTIN"><input ...${bind('gstin')}/></${F}>
+    ${!d.id && html`<${F} l="Contact name"><input ...${bind('name')}/></${F}><${F} l="Mobile"><input ...${bind('phone')}/></${F}><${F} l="Email (login)"><input ...${bind('email')}/></${F}><${F} l="City"><input ...${bind('city')}/></${F}>`}
+    <${F} l="Status"><select ...${bind('status')}><option value="pending">Pending</option><option value="approved">Approved</option><option value="blocked">Blocked</option></select></${F}>
+    <${F} l="Payment terms"><select ...${bind('payment_terms')}>${['100% advance', '50% advance', 'On delivery', '15 days credit', '30 days credit'].map(x => html`<option>${x}</option>`)}</select></${F}>
+    <${F} l=${d.id ? 'Reset password (leave blank to keep)' : 'Password'}><input type="text" ...${bind('password')}/></${F}><${F} l="Notes" full><input ...${bind('notes')}/></${F}></div><//>`;
+}
+
+// ================= PDF catalogue =================
+export function Catalogue() {
+  const c = useApi('/api/cms/categories'); const s = useApi('/api/cms/settings');
+  const [cat, setCat] = useState('all'); const [price, setPrice] = useState('retail');
+  return html`<div><div class="ph"><h1>PDF catalogue</h1></div>
+    <div class="g2c wide-l"><div class="card pad"><h3>Export a catalogue</h3><p class="muted small">Same look as the website: cover page with logo, category introduction, product pages (photo, name, SKU, highlights, price) and a back page with address, phone, brands and a QR code to your website.</p>
+      <div class="form2"><${F} l="Category"><select value=${cat} onChange=${(e) => setCat(e.target.value)}><option value="all">Complete range (all categories)</option>${(c.data || []).map(x => html`<option value=${x.slug}>${x.name}</option>`)}</select></${F}>
+      <${F} l="Prices"><select value=${price} onChange=${(e) => setPrice(e.target.value)}><option value="retail">Retail price</option><option value="dealer">Dealer price</option><option value="none">No prices</option></select></${F}></div>
+      <div class="row gap"><${Btn} icon="download" onClick=${() => openFile(`/api/cms/catalogue?category=${cat}&price=${price}`)}>Download PDF</${Btn}><a class="btn b-ghost" target="_blank" href=${'/catalogue/' + cat + '.pdf'}>Public link</a></div>
+      <p class="muted small mt">Public link: <code>${location.origin}/catalogue/${cat}.pdf</code> — share on WhatsApp. Logged-in dealers automatically get dealer prices on this link.</p></div>
+    ${s.data && html`<div class="card pad"><h3>Public catalogue prices</h3><p class="muted small">What visitors see on the “Download catalogue” buttons of the website.</p><select value=${s.data.catalogue_price_public || 'retail'} onChange=${async (e) => { await run(() => put('/api/cms/settings', { catalogue_price_public: e.target.value }), 'Saved'); s.reload(); }}><option value="retail">Show retail prices</option><option value="none">Hide prices (“Ask for best price”)</option></select>
+      <p class="muted small mt">Better photos = better catalogue. Use ✨ BG on product photos for clean white backgrounds.</p></div>`}</div></div>`;
+}
+
+// ================= Website guide: what is edited where =================
+const GUIDE = [
+  ['Header', [['Logo, logo size, company name & tagline', 'Appearance → Logo', '#/appearance'], ['Menu items, their order & dropdowns', 'Menu & page positions', '#/menu'], ['Header style, page width, products per row', 'Appearance → Website layout', '#/appearance'], ['Phone, WhatsApp, address in top bar & footer', 'Contact, about & SEO', '#/settings'], ['Category strip under the menu', 'Categories (order = strip order)', '#/categories']]],
+  ['Home page', [['Hero heading, sub text, laptop animation / image', 'Appearance → Hero section', '#/appearance'], ['Section order / show-hide', 'Appearance → Home page layout', '#/appearance'], ['Banner slider with category videos', 'Home banners', '#/banners'], ['“Shop by category” tiles', 'Categories → tile image', '#/categories'], ['Solutions by industry', 'Solutions by sector', '#/sectors'], ['Solutions by project', 'Appearance → Solutions by project', '#/appearance'], ['Best sellers', 'Products → ★ Best seller tick', '#/products'], ['Google reviews', 'Reviews', '#/reviews']]],
+  ['Products & categories', [['Category landing page (video, banner, intro, types)', 'Categories → open a category', '#/categories'], ['SKU codes (category / type)', 'Categories → Types & SKU codes', '#/categories'], ['Product name, price, dealer price, photos, specs', 'Products', '#/products'], ['Datasheet PDF download', 'Products → Datasheet', '#/products'], ['Frequently bought together', 'Products → Frequently bought together', '#/products'], ['Brand pages (/brands/…)', 'Brands', '#/brands'], ['PDF catalogue', 'PDF catalogue', '#/catalogue']]],
+  ['Other pages', [['About us text & numbers', 'Contact, about & SEO', '#/settings'], ['Privacy, Terms, Warranty, AMC plans', 'Pages', '#/pages'], ['Photo gallery', 'Photo gallery', '#/gallery'], ['Dealer login & prices', 'Dealers', '#/dealers'], ['Colours & fonts', 'Appearance → Theme', '#/appearance'], ['Anything else (advanced)', 'Appearance → Custom CSS', '#/appearance']]],
+];
+export function Guide() {
+  return html`<div><div class="ph"><h1>Website guide — what is edited where</h1><a class="btn b-pri" href="/" target="_blank">✏️ Open website in edit mode</a></div>
+    <div class="card pad guide-tip"><b>Fastest way:</b> open the website while logged in here and tap <b>✏️ Edit mode</b> (bottom-left corner, visible only to you). Every section gets an orange “Edit” button that opens the exact admin page for it. Changes go live as soon as you click Save.</div>
+    <div class="g2c">${GUIDE.map(([g, rows]) => html`<div class="card pad"><h3>${g}</h3>${rows.map(([what, where, link]) => html`<a class="lrow guide-row" href=${link}><div><b>${what}</b><small>${where}</small></div><${Ic} n="right" s=${16}/></a>`)}</div>`)}</div></div>`;
+}

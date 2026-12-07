@@ -4,6 +4,7 @@ const { q, one, nextNumber } = require('../db');
 const { captureLead } = require('../leads');
 const { normPhone, last10, notifyRole, sendWhatsApp } = require('../notify');
 
+const D = require('../dealer');
 const r = express.Router();
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -60,8 +61,18 @@ r.get('/products', h(async (req, res) => {
   const ids = String(req.query.ids || '').split(',').map(Number).filter(Boolean).slice(0, 60);
   if (!ids.length) return res.json([]);
   const { art } = require('../art');
-  const rows = await q(`SELECT p.id,p.slug,p.name,p.price,p.mrp,p.art,p.image_ids,p.sku,c.name cat FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id = ANY($1) AND p.published`, [ids]);
-  res.json(rows.map(r => ({ ...r, art_svg: r.image_ids && r.image_ids.length ? null : art(r.art) })));
+  const rows = await q(`SELECT p.id,p.slug,p.name,p.price,p.mrp,p.dealer_price,p.gst_rate,p.art,p.image_ids,p.sku,c.name cat FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id = ANY($1) AND p.published`, [ids]);
+  const dl = await D.getDealer(req); const isDealer = dl && !dl.pending;
+  res.json(rows.map(r => { const o = { ...r, art_svg: r.image_ids && r.image_ids.length ? null : art(r.art) }; if (isDealer) { o.retail = +r.price; if (+r.dealer_price > 0) o.price = +r.dealer_price; } delete o.dealer_price; return o; }));
+}));
+
+// Dealer cart → sales order in CRM (dealer prices)
+r.post('/dealer/order', h(async (req, res) => {
+  const dl = await D.getDealer(req);
+  if (!dl) return res.status(401).json({ error: 'Please log in as a dealer' });
+  if (dl.pending) return res.status(403).json({ error: 'Your dealer account is waiting for approval' });
+  const order = await D.placeOrder(dl, (req.body.items || []).slice(0, 80), String(req.body.note || '').slice(0, 500));
+  res.json({ ok: true, number: order.number, id: order.id });
 }));
 
 // Quote list (multi-product) → lead + draft quotation in CRM

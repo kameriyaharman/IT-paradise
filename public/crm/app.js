@@ -3,6 +3,7 @@ import * as S from './p-sales.js';
 import * as Q from './p-quote.js';
 import * as O from './p-ops.js';
 import * as A from './p-admin.js';
+import * as A2 from './p-admin2.js';
 
 const MOBILE = location.pathname.startsWith('/app');
 const ADMIN = location.pathname.startsWith('/admin');
@@ -16,7 +17,7 @@ export function Login({ onDone }) {
     catch (x) { setErr(x.message); }
   };
   return html`<div class="login"><form class="lbox" onSubmit=${submit}>
-    <div class="lbrand"><img src="/static/img/logo.svg" width="46"/><div><b>IT PARADISE</b><small>${MOBILE ? 'STAFF APP' : ADMIN ? 'WEBSITE ADMIN' : 'BUSINESS CRM'}</small></div></div>
+    <div class="lbrand"><img src="/logo" width="46"/><div><b>IT PARADISE</b><small>${MOBILE ? 'STAFF APP' : ADMIN ? 'WEBSITE ADMIN' : 'BUSINESS CRM'}</small></div></div>
     ${MOBILE && html`<p class="muted small center">Owner, Sales and Technician — one login, the app opens your role automatically.</p>`}
     <${F} l="Email or mobile"><input ...${bind('email')} autocomplete="username" required/></${F}>
     <${F} l="Password"><input type="password" ...${bind('password')} autocomplete="current-password" required/></${F}>
@@ -57,7 +58,7 @@ function Shell({ user, route, children, onLogout }) {
   const base = '/' + (route.split(/[/?]/)[1] || '');
   return html`<div class=${'shell' + (menu ? ' menu-open' : '')} onClick=${() => notif && setNotif(false)}>
     <aside class="side">
-      <a class="brand" href="#/"><img src="/static/img/logo.svg" width="34"/><div><b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small></div></a>
+      <a class="brand" href="#/"><img src="/logo" width="34"/><div><b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small></div></a>
       <div class="side-tag">BUSINESS CRM</div>
       ${NAV.map(([g, items]) => { const vis = items.filter(i => !i[3] || i[3] === user.role); return vis.length > 0 && html`<div class="ngroup"><div class="nlabel">${g}</div>${vis.map(([p, l, ic]) => html`<a href=${'#' + p} class=${base === p || (p === '/' && base === '/') ? 'on' : ''} onClick=${() => setMenu(false)}><${Ic} n=${ic}/>${l}</a>`)}</div>`; })}
       <div class="side-foot">${user.role === 'owner' && html`<a href="/admin"><${Ic} n="globe" s=${15}/> Website admin</a>`}<a href="/" target="_blank"><${Ic} n="ext" s=${15}/> View website</a><a href="/app"><${Ic} n="phone" s=${15}/> Mobile app view</a><a href="/download/app"><${Ic} n="download" s=${15}/> Download Android app</a></div>
@@ -104,8 +105,8 @@ function Router({ route, user }) {
   }
 }
 
-const ANAV = [['WEBSITE', [['/', 'Overview', 'dash'], ['/products', 'Products', 'box'], ['/categories', 'Categories', 'list'], ['/brands', 'Brands', 'doc'], ['/sectors', 'Solutions by sector', 'users'], ['/banners', 'Home banners', 'camera'], ['/pages', 'Pages', 'doc'], ['/gallery', 'Photo gallery', 'camera']]],
-  ['LEADS', [['/enquiries', 'Website enquiries', 'chat']]], ['SETTINGS', [['/appearance', 'Appearance & theme', 'edit'], ['/settings', 'Contact, about & SEO', 'gear'], ['/account', 'My account', 'user']]]];
+const ANAV = [['WEBSITE', [['/', 'Overview', 'dash'], ['/guide', 'What is edited where', 'search'], ['/products', 'Products', 'box'], ['/categories', 'Categories', 'list'], ['/brands', 'Brands', 'doc'], ['/sectors', 'Solutions by sector', 'users'], ['/banners', 'Home banners & videos', 'camera'], ['/reviews', 'Google reviews', 'chat'], ['/pages', 'Pages', 'doc'], ['/gallery', 'Photo gallery', 'camera'], ['/catalogue', 'PDF catalogue', 'download']]],
+  ['SALES', [['/enquiries', 'Website enquiries', 'chat'], ['/dealers', 'Dealers', 'users']]], ['SETTINGS', [['/appearance', 'Appearance & layout', 'edit'], ['/menu', 'Menu & page positions', 'list'], ['/settings', 'Contact, about & SEO', 'gear'], ['/account', 'My account', 'user']]]];
 function AdminShell({ user, route, onLogout }) {
   const [menu, setMenu] = useState(false);
   const [path] = route.split('?'); const p = path.split('/').filter(Boolean); const base = '/' + (p[0] || '');
@@ -113,7 +114,13 @@ function AdminShell({ user, route, onLogout }) {
   const page = (() => { switch (p[0] || '') {
     case '': return html`<${A.AdminHome}/>`;
     case 'products': return p[1] ? html`<${A.ProductEdit} id=${p[1]}/>` : html`<div><div class="ph"><h1>Products</h1></div><${A.ProductList}/></div>`;
-    case 'categories': case 'brands': case 'sectors': case 'banners': case 'gallery': return html`<div><div class="ph"><h1>${{ categories: 'Categories', brands: 'Brands', sectors: 'Solutions by sector', banners: 'Home banners', gallery: 'Photo gallery' }[p[0]]}</h1></div><${A.Simple} t=${p[0]}/></div>`;
+    case 'categories': return p[1] ? html`<${A2.CategoryEdit} id=${p[1]}/>` : html`<${A2.Categories}/>`;
+    case 'brands': case 'sectors': case 'banners': case 'gallery': return html`<div><div class="ph"><h1>${{ brands: 'Brands', sectors: 'Solutions by sector', banners: 'Home banners & videos', gallery: 'Photo gallery' }[p[0]]}</h1></div>${p[0] === 'banners' && html`<p class="muted">The home page slider. Link each banner to a category and add a short video (or YouTube link) — clicking the banner opens that category page.</p>`}<${A.Simple} t=${p[0]}/></div>`;
+    case 'reviews': return html`<${A2.Reviews}/>`;
+    case 'dealers': return html`<${A2.Dealers}/>`;
+    case 'menu': return html`<${A2.MenuEditor}/>`;
+    case 'catalogue': return html`<${A2.Catalogue}/>`;
+    case 'guide': return html`<${A2.Guide}/>`;
     case 'pages': return html`<div><div class="ph"><h1>Pages</h1></div><${A.Pages}/></div>`;
     case 'enquiries': return html`<${A.Enquiries}/>`;
     case 'settings': return html`<${A.WebsiteSettings}/>`;
@@ -121,7 +128,7 @@ function AdminShell({ user, route, onLogout }) {
     case 'account': return html`<div><div class="ph"><h1>My account</h1></div><${A.Account}/></div>`;
     default: return html`<div class="empty">Page not found</div>`; } })();
   return html`<div class=${'shell admin' + (menu ? ' menu-open' : '')}>
-    <aside class="side"><a class="brand" href="#/"><img src="/static/img/logo.svg" width="34"/><div><b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small></div></a><div class="side-tag">WEBSITE ADMIN</div>
+    <aside class="side"><a class="brand" href="#/"><img src="/logo" width="34"/><div><b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small></div></a><div class="side-tag">WEBSITE ADMIN</div>
       ${ANAV.map(([g, items]) => html`<div class="ngroup"><div class="nlabel">${g}</div>${items.map(([h, l, ic]) => html`<a href=${'#' + h} class=${base === h ? 'on' : ''} onClick=${() => setMenu(false)}><${Ic} n=${ic}/>${l}</a>`)}</div>`)}
       <div class="side-foot"><a href="/" target="_blank"><${Ic} n="ext" s=${15}/> View website</a><a href="/crm"><${Ic} n="dash" s=${15}/> Open CRM</a></div></aside>
     <div class="main"><header class="top"><button class="icbtn burger" onClick=${() => setMenu(!menu)}><${Ic} n="list"/></button><div class="gsearch"></div>
@@ -134,7 +141,7 @@ function App() {
   const [user, setUser] = useState(undefined);
   useEffect(() => { if (!auth.token) return setUser(null); api('me').then(d => { auth.user = d.user; auth.me = d; setUser(d.user); }).catch(() => setUser(null)); }, []);
   const logout = async () => { await api('auth/logout', { body: {} }).catch(() => { }); auth.set(null); setUser(null); };
-  if (user === undefined) return html`<div class="boot"><img src="/static/img/logo.svg" width="56"/></div>`;
+  if (user === undefined) return html`<div class="boot"><img src="/logo" width="56"/></div>`;
   if (!user) return html`<${Login} onDone=${(u) => { auth.user = u; setUser(u); api('me').then(d => auth.me = d); go('/'); }}/>`;
   if (ADMIN) return html`<${AdminShell} user=${user} route=${route} onLogout=${logout}/>`;
   if (MOBILE) return html`<${MobileApp} user=${user} route=${route} onLogout=${logout}/>`;

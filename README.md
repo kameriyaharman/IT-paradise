@@ -77,3 +77,10 @@ Service `web` deploys from this repo (start: `node server.js`, healthcheck `/hea
 Custom domain: Railway → web → Settings → Networking → add `itparadise.in` / `crm.itparadise.in`, then update `mobile/capacitor.config.json` and push to rebuild the APK.
 
 Staff Android app download: `/download/app` (also GitHub Release `apk-latest`).
+
+## Round 2 additions (Dec 2026)
+- **Website**: mega/dropdown menus, `/categories`, category landing pages (banner / MP4 / YouTube video, intro, types), home banner slider with category videos, product image zoom, brand pages `/brands/:slug`, auto-scrolling category strip on mobile, Google reviews section, PDF catalogue `/catalogue/:slug.pdf`.
+- **Dealer portal**: `/dealer/login` (register / login), dealer prices, cart → order in CRM, dealer dashboard with invoices. Admin → Dealers to approve.
+- **Admin**: categories with SKU codes, auto SKU (`{CAT}-{TYPE}-{FEAT}-{SEQ}`), datasheet PDF, dealer price, menu & page positions, layout options, logo size (one logo everywhere via `/logo`), website guide + on-site ✏️ edit mode, CSS help, reviews, catalogue export.
+- **CRM**: company (party) master + locations picker in quotation / order / invoice / lead, documents addressed to company, quotation reference / contact person / subject / party address, invoice type (GST tax invoice / bill of supply, goods / services), touch-friendly drag & drop pipeline, technician job time tracking.
+- **Tally**: Settings → Tally — download vouchers XML, import ledgers / stock items (XML or CSV), optional auto-sync with `tools/tally-bridge` (runs on the Tally PC, port 9000).

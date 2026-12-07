@@ -14,7 +14,7 @@ const TABS = {
 function Header({ user, onLogout }) {
   const [n, setN] = useState(0);
   useEffect(() => { const f = () => api('notifications').then(d => setN(d.unread)).catch(() => { }); f(); const t = setInterval(f, 30000); return () => clearInterval(t); }, []);
-  return html`<header class="mtop"><a href="#/" class="mbrand"><img src="/static/img/logo.svg" width="30"/><div><b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small></div></a>
+  return html`<header class="mtop"><a href="#/" class="mbrand"><img src="/logo" width="30"/><div><b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small></div></a>
     <a class="icbtn bell" href="#/notifications" onClick=${() => setN(0)}><${Ic} n="bell"/>${n > 0 && html`<i>${n}</i>`}</a></header>`;
 }
 

@@ -1,0 +1,5 @@
+{
+  "server": "https://YOUR-CRM-URL",
+  "key": "PASTE-TALLY-KEY-FROM-CRM-SETTINGS",
+  "tally": "http://localhost:9000"
+}

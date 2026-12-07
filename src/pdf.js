@@ -31,28 +31,45 @@ async function brandSettings() {
   return s;
 }
 function header(doc, s, title, meta) {
-  doc.rect(0, 0, doc.page.width, 96).fill(NAVY);
-  if (s._logo) { doc.roundedRect(40, 24, 48, 48, 9).fill('#fff'); try { doc.image(s._logo, 43, 27, { fit: [42, 42], align: 'center', valign: 'center' }); } catch (e) { } }
-  else { doc.roundedRect(40, 26, 44, 44, 9).fill(BLUE); doc.fillColor('#fff').font(F('Bold')).fontSize(20).text('Y', 40, 34, { width: 44, align: 'center' }); }
-  doc.fillColor('#fff').font(F('Bold')).fontSize(18).text(s.company_name || 'IT PARADISE', 96, 28);
-  doc.fillColor('#7CC8F2').font(F('Medium')).fontSize(7.5).text('TECHNOLOGY. INTEGRATED.', 97, 52, { characterSpacing: 1.5 });
-  doc.fillColor('#C8D6EA').font(F('Regular')).fontSize(7.5)
-    .text([s.address || 'Bhilwara, Rajasthan', s.phone_sales && ('Ph: ' + s.phone_sales), s.email, s.gstin && ('GSTIN: ' + s.gstin)].filter(Boolean).join('  ·  '), 97, 66, { width: 300 });
-  doc.fillColor('#fff').font(F('Bold')).fontSize(16).text(title, 360, 28, { width: 195, align: 'right' });
+  doc.rect(0, 0, doc.page.width, 104).fill(NAVY);
+  if (s._logo) { doc.roundedRect(40, 22, 52, 52, 10).fill('#fff'); try { doc.image(s._logo, 43, 25, { fit: [46, 46], align: 'center', valign: 'center' }); } catch (e) { } }
+  else { doc.roundedRect(40, 24, 48, 48, 9).fill(BLUE); doc.fillColor('#fff').font(F('Bold')).fontSize(20).text('IT', 40, 35, { width: 48, align: 'center' }); }
+  doc.fillColor('#fff').font(F('Bold')).fontSize(17).text(s.company_name || 'IT PARADISE', 102, 22, { width: 250, lineBreak: false });
+  doc.fillColor('#7CC8F2').font(F('Medium')).fontSize(7).text(s.logo_tagline || 'TECHNOLOGY. INTEGRATED.', 103, 44, { characterSpacing: 1.5 });
+  const addr = [s.address, s.city].filter((v, i, a) => v && a.indexOf(v) === i).join(', ') || 'Bhilwara, Rajasthan';
+  doc.fillColor('#E3ECF8').font(F('Regular')).fontSize(7.8).text(addr, 103, 56, { width: 250 });
+  doc.text([s.phone_sales && ('Ph: ' + s.phone_sales), s.phone_whatsapp && s.phone_whatsapp !== s.phone_sales && ('WA: ' + s.phone_whatsapp), s.email].filter(Boolean).join('  ·  '), 103, doc.y + 1, { width: 250 });
+  doc.text([s.gstin && ('GSTIN: ' + s.gstin), (s.public_url || '').replace(/^https?:\/\//, '')].filter(Boolean).join('  ·  '), 103, doc.y + 1, { width: 250 });
+  doc.fillColor('#fff').font(F('Bold')).fontSize(16).text(title, 360, 24, { width: 195, align: 'right' });
   doc.font(F('Regular')).fontSize(8.5).fillColor('#C8D6EA');
-  meta.forEach((m, i) => doc.text(m, 360, 52 + i * 12, { width: 195, align: 'right' }));
+  const mm = meta.filter(Boolean); mm.forEach((m, i) => doc.text(m, 360, (mm.length > 4 ? 44 : 48) + i * (mm.length > 4 ? 10.8 : 12), { width: 195, align: 'right' }));
   doc.fillColor(NAVY);
 }
 
+// Documents are addressed to the COMPANY (party master); the person is "Kind attn."
+async function partyOf(customerId, siteId, o = {}) {
+  const c = (customerId && await one('SELECT * FROM customers WHERE id=$1', [customerId])) || {};
+  const site = siteId ? await one('SELECT * FROM customer_sites WHERE id=$1', [siteId]) : null;
+  const company = c.company || c.name || '-';
+  const person = o.contact_person || (site && site.contact) || c.contact_person || (c.company && c.name !== c.company ? c.name : '');
+  return {
+    title: company, location: site ? site.name : '',
+    attn: person, phone: o.contact_phone || (site && site.phone) || c.phone, email: (site && site.email) || c.email,
+    address: o.party_address || (site ? [site.address, site.city, site.state].filter(Boolean).join(', ') : [c.address, c.city, c.state, c.pincode].filter(Boolean).join(', ')),
+    gstin: (site && site.gstin) || c.gstin, state: (site && site.state) || c.state, raw: c,
+  };
+}
 function party(doc, y, label, c) {
+  const P = c.title ? c : { title: c.company || c.name || '-', attn: c.company && c.name !== c.company ? c.name : c.contact_person, address: [c.address, c.city].filter(Boolean).join(', '), phone: c.phone, email: c.email, gstin: c.gstin };
   doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text(label, 40, y, { characterSpacing: 1 });
-  doc.font(F('Bold')).fontSize(11).fillColor(NAVY).text(c.name || '-', 40, y + 12);
+  doc.font(F('Bold')).fontSize(11.5).fillColor(NAVY).text(P.title + (P.location ? ' — ' + P.location : ''), 40, y + 12, { width: 300 });
   doc.font(F('Regular')).fontSize(8.5).fillColor(GREY)
-    .text([c.company, c.address, c.city, c.phone && ('Ph: ' + c.phone), c.email, c.gstin && ('GSTIN: ' + c.gstin)].filter(Boolean).join('\n'), 40, y + 28, { width: 260 });
+    .text([P.attn && ('Kind attn: ' + P.attn), P.address, [P.phone && ('Ph: ' + P.phone), P.email].filter(Boolean).join('  ·  '), P.gstin && ('GSTIN: ' + P.gstin)].filter(Boolean).join('\n'), 40, doc.y + 2, { width: 300 });
+  return doc.y;
 }
 
-function itemsTable(doc, y, items) {
-  const cols = [{ k: '#', w: 24 }, { k: 'Item', w: 225 }, { k: 'HSN', w: 50 }, { k: 'Qty', w: 36, r: 1 }, { k: 'Rate', w: 70, r: 1 }, { k: 'GST', w: 36, r: 1 }, { k: 'Amount', w: 74, r: 1 }];
+function itemsTable(doc, y, items, hsnLabel) {
+  const cols = [{ k: '#', w: 24 }, { k: 'Item', w: 225 }, { k: hsnLabel || 'HSN', w: 50 }, { k: 'Qty', w: 36, r: 1 }, { k: 'Rate', w: 70, r: 1 }, { k: 'GST', w: 36, r: 1 }, { k: 'Amount', w: 74, r: 1 }];
   let x = 40;
   doc.rect(40, y, 515, 22).fill('#EEF5FC');
   doc.font(F('Medium')).fontSize(8).fillColor(NAVY);
@@ -71,14 +88,14 @@ function itemsTable(doc, y, items) {
   return y + 8;
 }
 
-function totals(doc, y, t, interstate) {
+function totals(doc, y, t, interstate, nonGst) {
   const row = (label, val, bold) => {
     doc.font(F(bold ? 'Bold' : 'Regular')).fontSize(bold ? 11 : 9).fillColor(bold ? NAVY : GREY).text(label, 360, y, { width: 110 });
     doc.text(val, 470, y, { width: 85, align: 'right' }); y += bold ? 20 : 15;
   };
   row('Sub total', inr(t.subtotal));
   if (+t.discount) row('Discount', '- ' + inr(t.discount));
-  if (interstate) row('IGST', inr(t.gst));
+  if (nonGst) { } else if (interstate) row('IGST', inr(t.gst));
   else { row('CGST', inr(t.gst / 2)); row('SGST', inr(t.gst / 2)); }
   doc.rect(360, y - 2, 195, 26).fill(NAVY);
   doc.font(F('Bold')).fontSize(11).fillColor('#fff').text('Grand total', 368, y + 5); doc.text(inr(t.total), 470, y + 5, { width: 78, align: 'right' });
@@ -113,17 +130,20 @@ async function quotationPdf(res, id) {
   const qt = await one('SELECT * FROM quotations WHERE id=$1', [id]);
   if (!qt) return res.status(404).send('Not found');
   const items = await q('SELECT qi.*, p.hsn FROM quotation_items qi LEFT JOIN products p ON p.id=qi.product_id WHERE quotation_id=$1 ORDER BY qi.id', [id]);
-  const c = (await one('SELECT * FROM customers WHERE id=$1', [qt.customer_id])) || {};
+  const P = await partyOf(qt.customer_id, qt.site_id, qt);
   const u = qt.user_id ? await one('SELECT name,phone FROM users WHERE id=$1', [qt.user_id]) : null;
   const d = new Date(qt.created_at); const valid = new Date(d.getTime() + qt.validity_days * 864e5);
+  const interstate = P.gstin && s.gstin && P.gstin.slice(0, 2) !== s.gstin.slice(0, 2);
   stream(res, `${qt.number}.pdf`, (doc) => {
-    header(doc, s, 'QUOTATION', [qt.number + (qt.version > 1 ? ` (v${qt.version})` : ''), 'Date: ' + d.toLocaleDateString('en-IN'), 'Valid till: ' + valid.toLocaleDateString('en-IN')]);
-    party(doc, 116, 'QUOTATION FOR', c);
-    if (u) { doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text('YOUR CONTACT', 380, 116, { width: 175, align: 'right', characterSpacing: 1 });
-      doc.font(F('Bold')).fontSize(10).fillColor(NAVY).text(u.name, 380, 128, { width: 175, align: 'right' });
-      doc.font(F('Regular')).fontSize(8.5).fillColor(GREY).text(u.phone || '', 380, 143, { width: 175, align: 'right' }); }
-    let y = itemsTable(doc, 210, items);
-    y = totals(doc, y, qt, false);
+    header(doc, s, 'QUOTATION', [qt.number + (qt.version > 1 ? ` (v${qt.version})` : ''), 'Date: ' + d.toLocaleDateString('en-IN'), 'Valid till: ' + valid.toLocaleDateString('en-IN'), qt.reference && ('Ref: ' + qt.reference)]);
+    let py = party(doc, 120, 'QUOTATION FOR', P);
+    doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text('YOUR CONTACT', 380, 120, { width: 175, align: 'right', characterSpacing: 1 });
+    doc.font(F('Bold')).fontSize(10).fillColor(NAVY).text(u ? u.name : (s.company_name || 'IT PARADISE'), 380, 132, { width: 175, align: 'right' });
+    doc.font(F('Regular')).fontSize(8.5).fillColor(GREY).text([u && u.phone, s.phone_sales, s.email].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n'), 380, 147, { width: 175, align: 'right' });
+    py = Math.max(py, doc.y) + 8;
+    if (qt.subject) { doc.font(F('Medium')).fontSize(9).fillColor(NAVY).text('Subject: ' + qt.subject, 40, py, { width: 515 }); py = doc.y + 6; }
+    let y = itemsTable(doc, Math.max(py, 205), items, qt.supply_type === 'service' ? 'SAC' : 'HSN');
+    y = totals(doc, y, qt, interstate, qt.doc_type === 'bill_of_supply');
     doc.y = y;
     const terms = (qt.terms || s.quote_terms || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
     footer(doc, s, [`Payment: ${qt.payment_terms}`, `Warranty: ${qt.warranty}`, `Validity: ${qt.validity_days} days`, (qt.delivery_terms || s.delivery_terms) && `Delivery: ${qt.delivery_terms || s.delivery_terms}`, qt.notes && `Note: ${qt.notes}`].filter(Boolean), terms);
@@ -136,14 +156,17 @@ async function invoicePdf(res, id) {
   if (!inv) return res.status(404).send('Not found');
   const order = await one('SELECT * FROM orders WHERE id=$1', [inv.order_id]);
   const items = await q('SELECT oi.*, p.hsn FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE order_id=$1 ORDER BY oi.id', [inv.order_id]);
-  const c = (await one('SELECT * FROM customers WHERE id=$1', [inv.customer_id])) || {};
+  const P = await partyOf(inv.customer_id, inv.site_id || (order && order.site_id), { contact_person: order && order.contact_person });
   const serials = await q('SELECT s.serial, p.name FROM serials s JOIN products p ON p.id=s.product_id WHERE s.order_id=$1', [inv.order_id]);
-  const interstate = c.gstin && s.gstin && c.gstin.slice(0, 2) !== s.gstin.slice(0, 2);
+  const interstate = P.gstin && s.gstin && P.gstin.slice(0, 2) !== s.gstin.slice(0, 2);
+  const bos = inv.doc_type === 'bill_of_supply';
+  const title = bos ? 'BILL OF SUPPLY' : 'TAX INVOICE';
   stream(res, `${inv.number}.pdf`, (doc) => {
-    header(doc, s, 'TAX INVOICE', [inv.number, 'Date: ' + new Date(inv.date).toLocaleDateString('en-IN'), 'Order: ' + (order ? order.number : '-')]);
-    party(doc, 116, 'BILL TO', c);
-    let y = itemsTable(doc, 210, items);
-    y = totals(doc, y, { subtotal: order ? order.subtotal : inv.subtotal, discount: order ? order.discount : 0, gst: inv.gst, total: inv.total }, interstate);
+    header(doc, s, title, [inv.number, 'Date: ' + new Date(inv.date).toLocaleDateString('en-IN'), 'Order: ' + (order ? order.number : '-'), (inv.supply_type === 'service' ? 'Supply of services' : 'Supply of goods'), inv.reference && ('Ref: ' + inv.reference)]);
+    let py = party(doc, 120, 'BILL TO', P);
+    let y = itemsTable(doc, Math.max(py + 10, 205), items, inv.supply_type === 'service' ? 'SAC' : 'HSN');
+    y = totals(doc, y, { subtotal: order ? order.subtotal : inv.subtotal, discount: order ? order.discount : 0, gst: inv.gst, total: inv.total }, interstate, bos);
+    if (bos) { doc.font(F('Regular')).fontSize(7.5).fillColor(GREY).text('Non-GST bill of supply — tax not charged.', 40, y - 6); y += 8; }
     doc.font(F('Medium')).fontSize(9).fillColor(NAVY).text(`Paid: ${inr(inv.paid)}    Balance: ${inr(inv.total - inv.paid)}`, 40, y);
     if (serials.length) {
       doc.font(F('Regular')).fontSize(7.5).fillColor(GREY).text('Serial nos: ' + serials.map(x => `${x.serial}`).join(', '), 40, y + 16, { width: 515 });
@@ -161,7 +184,7 @@ async function receiptPdf(res, id) {
   const inv = p.invoice_id ? await one('SELECT number,total,paid FROM invoices WHERE id=$1', [p.invoice_id]) : null;
   stream(res, `receipt-${p.id}.pdf`, (doc) => {
     header(doc, s, 'PAYMENT RECEIPT', [p.number || ('RCPT-' + p.id), 'Date: ' + new Date(p.date).toLocaleDateString('en-IN')]);
-    party(doc, 116, 'RECEIVED FROM', c);
+    party(doc, 120, 'RECEIVED FROM', c);
     doc.font(F('Bold')).fontSize(26).fillColor(NAVY).text(inr(p.amount), 40, 220);
     doc.font(F('Regular')).fontSize(9).fillColor(GREY).text(`Rupees ${words(p.amount)} Only`, 40, 256);
     doc.text(`Mode: ${p.mode}${p.reference ? ' · Ref: ' + p.reference : ''}`, 40, 272);
@@ -178,7 +201,7 @@ async function poPdf(res, id) {
   const items = await q('SELECT i.*, p.name AS description, p.hsn FROM purchase_order_items i JOIN products p ON p.id=i.product_id WHERE po_id=$1', [id]);
   stream(res, `${po.number}.pdf`, (doc) => {
     header(doc, s, 'PURCHASE ORDER', [po.number, 'Date: ' + new Date(po.created_at).toLocaleDateString('en-IN')]);
-    party(doc, 116, 'SUPPLIER', sup);
+    party(doc, 120, 'SUPPLIER', sup);
     const y = itemsTable(doc, 210, items.map(i => ({ ...i, gst_rate: 18, amount: i.qty * i.rate })));
     doc.font(F('Bold')).fontSize(11).fillColor(NAVY).text('Total (excl. GST): ' + inr(po.total), 300, y + 6, { width: 255, align: 'right' });
     doc.y = y + 40; footer(doc, s, [po.notes || 'Please deliver at the earliest.']);
@@ -189,7 +212,7 @@ async function jobPdf(res, id) {
   const s = await brandSettings();
   const j = await one('SELECT j.*, u.name tech FROM jobs j LEFT JOIN users u ON u.id=j.technician_id WHERE j.id=$1', [id]);
   if (!j) return res.status(404).send('Not found');
-  const c = (await one('SELECT * FROM customers WHERE id=$1', [j.customer_id])) || { name: '-', phone: j.phone };
+  const P = await partyOf(j.customer_id, j.site_id, {}); if (!j.customer_id) { P.title = '-'; P.phone = j.phone; }
   const parts = await q('SELECT * FROM job_parts WHERE job_id=$1 ORDER BY id', [id]);
   const serials = await q('SELECT s.serial, p.name FROM serials s LEFT JOIN products p ON p.id=s.product_id WHERE s.job_id=$1', [id]);
   const media = async (mid) => mid ? one('SELECT mime, data FROM media WHERE id=$1', [mid]) : null;
@@ -200,10 +223,12 @@ async function jobPdf(res, id) {
   const label = { open: 'Open', assigned: 'Assigned', on_the_way: 'On the way', in_progress: 'In progress', completed: 'Completed', closed: 'Closed', received: 'Received', diagnosing: 'Diagnosing', awaiting_approval: 'Awaiting approval', repairing: 'Repairing', ready: 'Ready for pickup', delivered: 'Delivered', cancelled: 'Cancelled' };
   stream(res, `${j.number}.pdf`, (doc) => {
     header(doc, s, title, [j.number, 'Date: ' + new Date(j.created_at).toLocaleDateString('en-IN'), 'Status: ' + (label[j.status] || j.status)]);
-    party(doc, 116, 'CUSTOMER', { ...c, address: j.address || c.address });
+    const pyEnd = party(doc, 120, 'CUSTOMER', { ...P, address: j.address || P.address, phone: P.phone || j.phone });
     const kv = (k, v, x, y) => { doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text(k.toUpperCase(), x, y, { characterSpacing: .6 }); doc.font(F('Regular')).fontSize(9).fillColor(NAVY).text(v || '—', x, y + 10, { width: 170 }); };
     kv('Technician', j.tech, 380, 116); kv('Priority / coverage', `${j.priority || 'normal'} · ${j.coverage || 'paid'}`, 380, 146);
-    let y = 210;
+    const hm = (m) => m == null ? '' : (m >= 60 ? Math.floor(m / 60) + ' h ' : '') + (m % 60) + ' min';
+    if (j.work_started_at) kv('Time on job', (j.work_minutes != null ? hm(j.work_minutes) : 'In progress') + ` · started ${new Date(j.work_started_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`, 380, 176);
+    let y = Math.max(214, pyEnd + 12);
     doc.roundedRect(40, y, 515, carry ? 92 : 50, 8).fill('#F4F7FB'); doc.fillColor(NAVY);
     if (carry) {
       kv('Device', [dev.type, dev.brand, dev.model].filter(Boolean).join(' · '), 52, y + 10); kv('Serial no.', dev.serial, 230, y + 10); kv('Estimate', +j.estimate ? inr(j.estimate) : '—', 410, y + 10);
@@ -231,4 +256,4 @@ async function jobPdf(res, id) {
   });
 }
 
-module.exports = { jobPdf, quotationPdf, invoicePdf, receiptPdf, poPdf, inr, words };
+module.exports = { partyOf, jobPdf, quotationPdf, invoicePdf, receiptPdf, poPdf, inr, words };

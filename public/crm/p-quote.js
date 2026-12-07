@@ -1,4 +1,6 @@
-import { html, useState, useEffect, api, put, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, ProductPicker, Empty, openFile, auth, waLink, openExternal } from './ui.js';
+import { html, useState, useEffect, api, put, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, ProductPicker, Empty, openFile, auth, waLink, openExternal, CustomerPicker } from './ui.js';
+export const DOC_TYPES = { tax_invoice: 'Tax invoice (GST)', bill_of_supply: 'Bill of supply (non-GST)' };
+export const SUPPLY = { goods: 'Goods', service: 'Services' };
 
 export function calc(items, discount) {
   const sub = items.reduce((a, i) => a + (+i.qty || 0) * (+i.rate || 0), 0);
@@ -20,27 +22,37 @@ export function Quotations({ user }) {
 
 // ================= Quotation editor / viewer =================
 export function QuoteEditor({ id, user, mobile }) {
-  const isNew = id === 'new';
-  const [qt, setQt] = useState(null); const [items, setItems] = useState([]); const [cust, setCust] = useState(null);
-  const [meta, bindMeta, setMeta] = useForm({ template: '', validity_days: 7, payment_terms: '50% advance', warranty: '1 year', discount: 0, notes: '', terms: '', delivery_terms: '' });
+  const isNew = id === 'new'; const mode = isNew ? (qparam('mode') || 'quote') : 'quote';
+  const [qt, setQt] = useState(null); const [items, setItems] = useState([]); const [party, setParty] = useState({ customer: null, site: null });
+  const cust = party.customer;
+  const [meta, bindMeta, setMeta] = useForm({ template: '', validity_days: 7, payment_terms: mode === 'quote' ? '50% advance' : '100% advance', warranty: '1 year', discount: 0, notes: '', terms: '', delivery_terms: '', reference: '', contact_person: '', contact_phone: '', party_address: '', subject: '', doc_type: 'tax_invoice', supply_type: 'goods' });
   const [lead, setLead] = useState(null); const [pubUrl, setPub] = useState('');
   const tpl = useApi('quote-templates');
-  const [newCust, bindNC] = useForm({});
   const load = async () => {
     if (isNew) {
       api('quote-defaults').then(dd => setMeta(m => ({ ...m, terms: m.terms || dd.terms, delivery_terms: m.delivery_terms || dd.delivery_terms }))).catch(() => { });
       const lid = qparam('lead'), cid = qparam('customer');
-      if (lid) { const d = await api('leads/' + lid); setLead(d.lead); setCust({ name: d.lead.name, company: d.lead.company, phone: d.lead.phone });
+      if (lid) { const d = await api('leads/' + lid); setLead(d.lead); setMeta(m => ({ ...m, contact_person: d.lead.name, contact_phone: d.lead.phone || '' }));
+        if (d.lead.customer_id) { const c = await api('customers/' + d.lead.customer_id).catch(() => null); if (c) setParty({ customer: c.customer, site: null }); }
         if (d.product) setItems([{ product_id: d.product.id, description: d.product.name, qty: parseInt(d.lead.quantity) || 1, rate: +d.product.price, gst_rate: 18 }]); }
-      if (cid) { const d = await api('customers/' + cid); setCust({ ...d.customer }); }
+      if (cid) { const d = await api('customers/' + cid); setParty({ customer: d.customer, site: null }); }
       return;
     }
     const d = await api('quotations/' + id);
-    setQt(d.quotation); setCust(d.customer); setPub(d.public_url);
+    setQt(d.quotation); setPub(d.public_url);
+    setParty({ customer: d.customer, site: d.customer && d.quotation.site_id ? (d.customer.sites || []).find(x => x.id === d.quotation.site_id) || null : null });
     setItems(d.items.map(i => ({ ...i, qty: +i.qty, rate: +i.rate, gst_rate: +i.gst_rate })));
-    setMeta({ template: d.quotation.template || '', validity_days: d.quotation.validity_days, payment_terms: d.quotation.payment_terms, warranty: d.quotation.warranty, discount: +d.quotation.discount, notes: d.quotation.notes || '', terms: d.quotation.terms || '', delivery_terms: d.quotation.delivery_terms || '' });
+    const Q = d.quotation;
+    setMeta({ template: Q.template || '', validity_days: Q.validity_days, payment_terms: Q.payment_terms, warranty: Q.warranty, discount: +Q.discount, notes: Q.notes || '', terms: Q.terms || '', delivery_terms: Q.delivery_terms || '',
+      reference: Q.reference || '', contact_person: Q.contact_person || '', contact_phone: Q.contact_phone || '', party_address: Q.party_address || '', subject: Q.subject || '', doc_type: Q.doc_type || 'tax_invoice', supply_type: Q.supply_type || 'goods' });
   };
   useEffect(() => { load().catch(e => toast(e.message, 'err')); }, [id]);
+  const nonGst = meta.doc_type === 'bill_of_supply';
+  useEffect(() => { if (nonGst) setItems(a => a.map(i => ({ ...i, gst_rate: 0 }))); }, [nonGst]);
+  useEffect(() => { // contact person of the chosen company / location
+    if (!cust) return; const st = party.site;
+    setMeta(m => ({ ...m, contact_person: m.contact_person && m.contact_person !== '' && qt ? m.contact_person : ((st && st.contact) || cust.contact_person || (cust.company && cust.name !== cust.company ? cust.name : '') || m.contact_person), contact_phone: m.contact_phone && qt ? m.contact_phone : ((st && st.phone) || cust.phone || m.contact_phone) }));
+  }, [cust && cust.id, party.site && party.site.id]);
   const locked = qt && ['converted'].includes(qt.status);
   const t = calc(items, meta.discount);
   const upd = (i, k, v) => setItems(items.map((x, j) => j === i ? { ...x, [k]: v } : x));
@@ -50,9 +62,15 @@ export function QuoteEditor({ id, user, mobile }) {
     setItems(tp.items.map(i => { const p = i.sku && prods.find(x => x.sku === i.sku); return p ? { product_id: p.id, description: p.name, qty: i.qty, rate: +p.price, gst_rate: +p.gst_rate, stock: p.stock, reserved: p.reserved } : { description: i.description, qty: i.qty, rate: i.rate, gst_rate: i.gst_rate == null ? 18 : i.gst_rate }; }));
     setMeta(m => ({ ...m, template: tp.name }));
   };
-  const body = () => ({ ...meta, items: items.map(i => ({ product_id: i.product_id, description: i.description, qty: i.qty, rate: i.rate, gst_rate: i.gst_rate })), lead_id: lead ? lead.id : (qt && qt.lead_id), customer_id: cust && cust.id, customer: !lead && !(cust && cust.id) ? newCust : undefined });
+  const body = () => ({ ...meta, items: items.map(i => ({ product_id: i.product_id, description: i.description, qty: i.qty, rate: i.rate, gst_rate: nonGst ? 0 : i.gst_rate })), lead_id: lead ? lead.id : (qt && qt.lead_id), customer_id: cust && cust.id, site_id: party.site ? party.site.id : null });
   const save = async () => {
     if (!items.length) return toast('Add at least one item', 'err');
+    if (!cust || !cust.id) return toast('Select or create the company / party master', 'err');
+    if (isNew && mode !== 'quote') {
+      const r = await run(() => api('orders', { body: body() }));
+      if (r.pending) { toast('Discount/margin above limit — sent to owner for approval', 'warn'); return go('/quotations/' + r.quotation.id); }
+      toast(mode === 'invoice' ? 'Invoice created' : 'Order created'); return go('/orders/' + r.id);
+    }
     const r = isNew ? await run(() => api('quotations', { body: body() })) : await run(() => put('quotations/' + id, body()));
     toast(r.status === 'pending_approval' ? 'Saved — sent to owner for approval (discount/margin limit)' : 'Quotation saved', r.status === 'pending_approval' ? 'warn' : 'ok');
     if (isNew) go((mobile ? '/quote/' : '/quotations/') + r.id); else load();
@@ -63,17 +81,19 @@ export function QuoteEditor({ id, user, mobile }) {
   const convert = async () => { if (!confirm('Convert to sales order? Stock will be reserved and GST invoice created.')) return; const o = await run(() => api(`quotations/${id}/convert`, { body: {} }), 'Order created'); go('/orders/' + o.id); };
   if (!isNew && !qt) return html`<div class="spin"><span></span></div>`;
   return html`<div>
-    <div class="ph"><h1>${!mobile && html`<a href="#/quotations" class="back"><${Ic} n="back"/></a>`} ${isNew ? 'New quotation' : 'Quotation ' + qt.number}${qt && html` <${Badge} s=${qt.status}/>`}</h1>
+    <div class="ph"><h1>${!mobile && html`<a href=${mode === 'quote' ? '#/quotations' : '#/orders'} class="back"><${Ic} n="back"/></a>`} ${isNew ? { quote: 'New quotation', order: 'New sales order', invoice: 'New invoice' }[mode] : 'Quotation ' + qt.number}${qt && html` <${Badge} s=${qt.status}/>`}</h1>
       ${qt && qt.status === 'pending_approval' && user.role === 'owner' && html`<${Btn} kind="green" icon="check" onClick=${async () => { await run(() => api(`quotations/${id}/approve`, { body: {} }), 'Approved'); load(); }}>Approve quotation</${Btn}>`}</div>
     <div class=${mobile ? '' : 'qgrid'}>
       <div class="card pad">
-        <div class="cust-line">${cust ? html`<div><small class="muted">Customer</small><b>${cust.name}${cust.company ? ' · ' + cust.company : ''}</b><small>${cust.phone ? '+' + cust.phone : ''}</small></div>`
-          : html`<div class="form2 grow"><${F} l="Customer name *"><input ...${bindNC('name')}/></${F}><${F} l="Mobile"><input ...${bindNC('phone')}/></${F}><${F} l="Company"><input ...${bindNC('company')}/></${F}><${F} l="GSTIN"><input ...${bindNC('gstin')}/></${F}></div>`}</div>
+        <${CustomerPicker} value=${party} onChange=${setParty} disabled=${locked}/>
+        ${cust && html`<div class="form2 party-f"><${F} l="Contact person (Kind attn.)"><input disabled=${locked} ...${bindMeta('contact_person')}/></${F}><${F} l="Contact mobile"><input disabled=${locked} ...${bindMeta('contact_phone')}/></${F}>
+          <${F} l="Against reference (PO / enquiry / tender no.)"><input disabled=${locked} ...${bindMeta('reference')} placeholder="e.g. PO-4521 dt 05/12 / Tender 12"/></${F}><${F} l="Subject"><input disabled=${locked} ...${bindMeta('subject')} placeholder="e.g. Supply & installation of CCTV"/></${F}>
+          <${F} l="Party address on document (blank = from master / location)" full><input disabled=${locked} ...${bindMeta('party_address')} placeholder=${party.site ? [party.site.address, party.site.city].filter(Boolean).join(', ') : [cust.address, cust.city].filter(Boolean).join(', ')}/></${F}></div>`}
         <table class="tbl qitems"><thead><tr><th>Item</th><th>Qty</th><th>Rate</th>${!mobile && html`<th>GST</th><th>Stock</th>`}<th>Amount</th><th></th></tr></thead><tbody>
           ${items.map((i, ix) => html`<tr><td><input value=${i.description} disabled=${locked} onInput=${(e) => upd(ix, 'description', e.target.value)}/></td>
             <td><input type="number" class="num" value=${i.qty} disabled=${locked} onInput=${(e) => upd(ix, 'qty', e.target.value)}/></td>
             <td><input type="number" class="num w" value=${i.rate} disabled=${locked} onInput=${(e) => upd(ix, 'rate', e.target.value)}/></td>
-            ${!mobile && html`<td><select value=${i.gst_rate} disabled=${locked} onChange=${(e) => upd(ix, 'gst_rate', +e.target.value)}>${[0, 5, 12, 18, 28].map(g => html`<option value=${g}>${g}%</option>`)}</select></td>
+            ${!mobile && html`<td><select value=${i.gst_rate} disabled=${locked || nonGst} onChange=${(e) => upd(ix, 'gst_rate', +e.target.value)}>${[0, 5, 12, 18, 28].map(g => html`<option value=${g}>${g}%</option>`)}</select></td>
             <td>${i.product_id ? html`<span class=${(i.stock - i.reserved) >= i.qty ? 't-green' : 't-red'}>${i.stock != null ? 'In stock ' + (i.stock - (i.reserved || 0)) : ''}</span>` : '—'}</td>`}
             <td><b>${inr(i.qty * i.rate)}</b></td><td>${!locked && html`<button class="icbtn" onClick=${() => setItems(items.filter((_, j) => j !== ix))}><${Ic} n="x" s=${14}/></button>`}</td></tr>`)}
         </tbody></table>
@@ -87,13 +107,15 @@ export function QuoteEditor({ id, user, mobile }) {
         <div class="sline total"><span>Grand total</span><b>${inr(t.total)}</b></div>
         ${qt && user.role === 'owner' && qt.margin != null && html`<div class="sline"><span>Margin</span><b class="t-green">${inr(qt.margin)} (${Math.round(qt.margin / ((qt.subtotal - qt.discount) || 1) * 100)}%)</b></div>`}
         <div class="form2">
+          <${F} l="Invoice type"><select disabled=${locked} ...${bindMeta('doc_type')}>${Object.entries(DOC_TYPES).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select></${F}>
+          <${F} l="Supply of"><select disabled=${locked} ...${bindMeta('supply_type')}>${Object.entries(SUPPLY).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select></${F}>
           <${F} l="Template"><select disabled=${locked} value="" onChange=${(e) => applyTpl(e.target.value)}><option value="">${meta.template || 'Choose package…'}</option>${(tpl.data || []).map(x => html`<option value=${x.id}>${x.name}</option>`)}</select></${F}>
           <${F} l="Validity (days)"><input type="number" disabled=${locked} ...${bindMeta('validity_days')}/></${F}>
           <${F} l="Payment"><select disabled=${locked} ...${bindMeta('payment_terms')}>${['50% advance', '100% advance', '30% advance', 'On delivery', '15 days credit', '30 days credit'].map(x => html`<option>${x}</option>`)}</select></${F}>
           <${F} l="Warranty"><input disabled=${locked} ...${bindMeta('warranty')}/></${F}><${F} l="Delivery terms"><input disabled=${locked} ...${bindMeta('delivery_terms')}/></${F}><${F} l="Notes" full><input disabled=${locked} ...${bindMeta('notes')}/></${F}>
           <${F} l="Terms & conditions (printed on PDF — edit for this quotation)" full><textarea rows="7" class="tc" disabled=${locked} ...${bindMeta('terms')}></textarea></${F}>
         </div>
-        ${!locked && html`<${Btn} kind="navy" onClick=${save}>${isNew ? 'Save quotation' : 'Save changes'}</${Btn}>`}
+        ${!locked && html`<${Btn} kind="navy" onClick=${save}>${isNew ? { quote: 'Save quotation', order: 'Create sales order', invoice: 'Create invoice' }[mode] : 'Save changes'}</${Btn}>`}
         ${qt && html`<div class="qbtns"><${Btn} kind="ghost" icon="doc" onClick=${() => openFile(`/api/quotations/${id}/pdf`)}>PDF</${Btn}>
           <${Btn} kind="wa" icon="wa" disabled=${qt.status === 'pending_approval'} onClick=${() => send('whatsapp')}>WhatsApp</${Btn}>
           <${Btn} kind="ghost" icon="send" disabled=${qt.status === 'pending_approval'} onClick=${() => send('email')}>Email</${Btn}>
@@ -109,13 +131,13 @@ export function QuoteEditor({ id, user, mobile }) {
 // ================= Orders =================
 export function Orders({ user }) {
   const q = useApi('orders'); const [st, setSt] = useState('');
-  return html`<div><div class="ph"><h1>Orders & invoices</h1><a class="btn b-pri" href="#/quotations/new"><${Ic} n="plus" s=${16}/> New order</a></div>
+  return html`<div><div class="ph"><h1>Orders & invoices</h1><div class="row gap"><a class="btn b-ghost" href="#/quotations/new?mode=invoice"><${Ic} n="doc" s=${16}/> New invoice</a><a class="btn b-pri" href="#/quotations/new?mode=order"><${Ic} n="plus" s=${16}/> New order</a></div></div>
   <${Load} q=${q}>${(d) => html`<div class="kpis"><${Kpi} l=${'Orders (' + new Date().toLocaleString('en-IN', { month: 'short' }) + ')'} v=${d.k.n} sub=${inr(d.k.v, 1)}/><${Kpi} l="To deliver / install" v=${d.k.to_deliver}/><${Kpi} l="Invoices due" v=${d.k.inv_due} sub=${inr(d.k.inv_due_v, 1)} tone="red"/><${Kpi} l="Avg. order value" v=${inr(d.k.avg)}/></div>
     <${Tabs} tabs=${[['', 'All'], ['waiting_payment', 'Waiting payment'], ['scheduled', 'Scheduled'], ['partially_delivered', 'Partial'], ['completed', 'Completed']]} cur=${st} onChange=${setSt}/>
     <div class="card mt"><table class="tbl"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Amount</th><th>Advance / paid</th><th>Delivery / install</th><th>Invoice</th><th>Status</th></tr></thead><tbody>
     ${d.rows.filter(r => !st || r.status === st).map(r => html`<tr class="click" onClick=${() => go('/orders/' + r.id)}><td><b>${r.number}</b><small>${dt(r.created_at)}</small></td><td>${r.cname}</td><td class="clip">${r.items_text}</td><td><b>${inr(r.total)}</b></td>
       <td>${+r.paid > 0 ? html`<span class="t-green">${inr(r.paid)} ✓</span>` : r.advance_required > 0 ? html`<span class="t-red">Pending ${inr(r.advance_required)}</span>` : '—'}</td>
-      <td>${r.status === 'delivered' || r.status === 'completed' ? 'Delivered' : r.delivery_date ? dt(r.delivery_date) + (r.tech ? ' · ' + r.tech : '') : 'Pending'}</td><td>${r.inv || '—'}</td><td><${Badge} s=${r.status}/></td></tr>`)}</tbody></table></div>`}<//></div>`;
+      <td>${r.status === 'delivered' || r.status === 'completed' ? 'Delivered' : r.delivery_date ? dt(r.delivery_date) + (r.tech ? ' · ' + r.tech : '') : 'Pending'}</td><td>${r.inv || '—'}${r.doc_type === 'bill_of_supply' ? html`<small>Non-GST</small>` : ''}</td><td><${Badge} s=${r.status}/>${r.source === 'dealer' && html` <${Badge} s="sky">Dealer<//>`}</td></tr>`)}</tbody></table></div>`}<//></div>`;
 }
 export function OrderDetail({ id, user }) {
   const q = useApi('orders/' + id, [id]); const techs = useApi('users'); const [pay, setPay] = useState(false);
@@ -124,6 +146,11 @@ export function OrderDetail({ id, user }) {
       <div class="row gap">${inv && html`<${Btn} kind="ghost" icon="doc" onClick=${() => openFile('/api/invoices/' + inv.id + '/pdf')}>GST invoice ${inv.number}</${Btn}>`}<${Btn} kind="green" icon="rupee" onClick=${() => setPay(true)}>Record payment</${Btn}>
       ${user.role === 'owner' && o.status !== 'cancelled' && o.status !== 'completed' && html`<${Btn} kind="ghost" onClick=${async () => { if (confirm('Cancel order and release reserved stock?')) { await run(() => patch('orders/' + id, { status: 'cancelled' })); q.reload(); } }}>Cancel</${Btn}>`}</div></div>
     <div class="kpis sm"><${Kpi} l="Customer" v=${o.cname}/><${Kpi} l="Total" v=${inr(o.total)}/><${Kpi} l="Paid" v=${inr(paid)} tone="green"/><${Kpi} l="Balance" v=${inr(o.total - paid)} tone="red"/><${Kpi} l="Advance required" v=${inr(o.advance_required)}/>${user.role === 'owner' && html`<${Kpi} l="Margin" v=${inr(o.margin)}/>`}</div>
+    ${(o.site_name || o.reference || o.dealer_firm || o.contact_person) && html`<p class="muted small">${[o.site_name && '📍 ' + o.site_name, o.contact_person && 'Kind attn: ' + o.contact_person, o.reference && 'Ref: ' + o.reference, o.dealer_firm && '🏪 Dealer order — ' + o.dealer_firm].filter(Boolean).join('  ·  ')}</p>`}
+    ${inv && html`<div class="card pad inv-type"><b>Invoice ${inv.number}</b>
+      <select value=${inv.doc_type || 'tax_invoice'} onChange=${async (e) => { await run(() => patch('invoices/' + inv.id, { doc_type: e.target.value }), 'Invoice type updated'); q.reload(); }}>${Object.entries(DOC_TYPES).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>
+      <select value=${inv.supply_type || 'goods'} onChange=${async (e) => { await run(() => patch('invoices/' + inv.id, { supply_type: e.target.value }), 'Saved'); q.reload(); }}>${Object.entries(SUPPLY).map(([k, l]) => html`<option value=${k}>Supply of ${l.toLowerCase()}</option>`)}</select>
+      <span class="muted small">${inv.tally_synced_at ? '✓ In Tally ' + dt(inv.tally_synced_at) : inv.tally_error ? '⚠ Tally: ' + inv.tally_error : 'Tally: not synced yet'}</span></div>`}
     <div class="g2c wide-l"><div class="card pad"><h3>Items</h3><table class="tbl"><thead><tr><th>Item</th><th>Qty</th><th>Delivered</th><th>Rate</th><th>Amount</th></tr></thead><tbody>
       ${d.items.map(i => html`<tr><td>${i.description}</td><td>${+i.qty}</td><td>${+i.delivered_qty}</td><td>${inr(i.rate)}</td><td>${inr(i.amount)}</td></tr>`)}</tbody></table>
       ${!['delivered', 'completed', 'cancelled'].includes(o.status) && html`<${Btn} kind="ghost" icon="box" onClick=${async () => { if (confirm('Mark all items delivered (stock out)?')) { await run(() => api(`orders/${id}/deliver`, { body: {} }), 'Stock updated'); q.reload(); } }}>Mark delivered (stock out)</${Btn}>`}

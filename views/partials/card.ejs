@@ -1,3 +1,4 @@
+<% const pr = priceOf(p); const isD = dealer && +p.dealer_price > 0; %>
 <article class="pcard">
   <a href="/product/<%= p.slug %>" class="pimg">
     <% if (p.best_seller) { %><span class="tag-best">Best seller</span><% } %>
@@ -6,11 +7,11 @@
   <div class="pbody">
     <div class="pcat"><%= p.cat %></div>
     <a href="/product/<%= p.slug %>" class="pname"><%= p.name %></a>
-    <div class="pprice"><% if (+p.price > 0) { %><b>₹<%= inr(p.price) %></b><% } else { %><b>On request</b><% } %><small>+GST</small></div>
+    <div class="pprice"><% if (pr > 0) { %><b>₹<%= inr(pr) %></b><% if (isD && +p.price > pr) { %><s>₹<%= inr(p.price) %></s><% } %><% } else { %><b>On request</b><% } %><small><%= isD ? 'Dealer +GST' : '+GST' %></small></div>
     <div class="pact">
-      <button class="btn btn-primary btn-sm" data-open="enquiry" data-product="<%= p.id %>" data-pname="<%= p.name %>" data-price="<%= p.price %>"><%- icon('chat', 14) %> Enquire now</button>
+      <button class="btn btn-primary btn-sm" data-open="enquiry" data-product="<%= p.id %>" data-pname="<%= p.name %>" data-price="<%= pr %>"><%- icon('chat', 14) %> Enquire now</button>
       <a class="btn btn-wa btn-sm btn-ic" aria-label="WhatsApp about <%= p.name %>" target="_blank" rel="noopener" href="https://wa.me/<%= waNum %>?text=<%= encodeURIComponent('Hi IT Paradise, I want the price of: ' + p.name) %>"><%- icon('wa', 16) %></a>
     </div>
-    <button class="btn btn-outline btn-sm btn-block addq" data-addq="<%= p.id %>" data-pname="<%= p.name %>"><%- icon('cart', 14) %> Add to quote</button>
+    <button class="btn btn-outline btn-sm btn-block addq" data-addq="<%= p.id %>" data-pname="<%= p.name %>"><%- icon('cart', 14) %> <%= dealer ? 'Add to cart' : 'Add to quote' %></button>
   </div>
 </article>
