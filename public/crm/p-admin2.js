@@ -18,7 +18,8 @@ export function Categories() {
 }
 export function CategoryEdit({ id }) {
   const isNew = id === 'new';
-  const [v, bind, setV] = useForm({ name: '', slug: '', blurb: '', intro: '', subtypes: '', code: '', subtype_codes: {}, sort: 10 });
+  const [v, bind, setV] = useForm({ name: '', slug: '', blurb: '', intro: '', subtypes: '', code: '', subtype_codes: {}, sort: 10 }); const meta = useApi('/api/cms/sku-meta'); const SC = meta.data ? meta.data.categories : [];
+  const codeSel = (val, on) => html`<select value=${val || ''} onChange=${(e) => on(e.target.value)}><option value="">—</option>${SC.map(([n, c]) => html`<option value=${c}>${c} — ${n}</option>`)}${val && !SC.find(x => x[1] === val) ? html`<option value=${val}>${val}</option>` : ''}</select>`;
   useEffect(() => { if (!isNew) api('/api/cms/categories').then(rows => { const c = rows.find(x => x.id === +id); if (c) setV({ ...c, subtype_codes: c.subtype_codes || {} }); }); }, [id]);
   const types = String(v.subtypes || '').split(',').map(x => x.trim()).filter(Boolean);
   const setTypes = (arr) => setV(x => ({ ...x, subtypes: arr.join(',') }));
@@ -26,7 +27,7 @@ export function CategoryEdit({ id }) {
   const up = async (k, files, maxMb) => { const f = files[0]; if (f && maxMb && f.size > maxMb * 1048576) return toast(`File is larger than ${maxMb} MB`, 'err'); if (/video/.test(f && f.type)) toast('Uploading video…', 'warn'); const [mid] = await run(() => upload(files)); setV(x => ({ ...x, [k]: mid })); };
   const save = async () => {
     if (!v.name) return toast('Name required', 'err');
-    const codes = {}; types.forEach(t => { codes[t] = (v.subtype_codes || {})[t] || typeCode(t); });
+    const codes = {}; types.forEach(t => { codes[t] = (v.subtype_codes || {})[t] || v.code || ''; });
     const body = { ...v, subtype_codes: codes };
     const r = await run(() => isNew ? api('/api/cms/categories', { body }) : put('/api/cms/categories/' + id, body), 'Category saved — live on website');
     if (isNew) go('/categories/' + r.id); else setV(x => ({ ...x, ...r }));
@@ -39,14 +40,14 @@ export function CategoryEdit({ id }) {
       <${F} l="Short line (menu, cards, banner)" full><input ...${bind('blurb')}/></${F}>
       <${F} l="Landing page introduction (blank line = new paragraph)" full><textarea rows="6" ...${bind('intro')}></textarea></${F}></div></div>
     <div class="card pad"><h3>Types & SKU codes</h3>
-      <p class="muted small">SKU = <b>${v.code || 'CAT'}</b>-<b>TYPE</b>-<b>FEATURE</b>-<b>001</b> — e.g. <code>${(v.code || 'CCTV')}-${(types[0] && ((v.subtype_codes || {})[types[0]] || typeCode(types[0]))) || 'IPC'}-4MP-001</code></p>
-      <div class="form2"><${F} l="Category SKU code (2–6 letters)"><input ...${bind('code')} onInput=${(e) => setV(x => ({ ...x, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) }))}/></${F}></div>
-      <table class="tbl sm"><thead><tr><th>Type (shown on website)</th><th>SKU type code</th><th></th></tr></thead><tbody>
+      <p class="muted small">SKU = <b>ITP</b>-<b>category code of the product's type</b>-<b>brand code</b>-<b>0001</b> — e.g. <code>ITP-${(types[0] && (v.subtype_codes || {})[types[0]]) || v.code || 'CAM'}-HIK-0001</code>. Codes are from your SKU standard sheet.</p>
+      <div class="form2"><${F} l="Default SKU category code">${codeSel(v.code, (c) => setV(x => ({ ...x, code: c })))}</${F}></div>
+      <table class="tbl sm"><thead><tr><th>Type (shown on website)</th><th>SKU category code</th><th></th></tr></thead><tbody>
         ${types.map((t, i) => html`<tr><td><input value=${t} onChange=${(e) => { const a = [...types]; const old = a[i]; a[i] = e.target.value.trim(); setTypes(a); setV(x => { const c = { ...(x.subtype_codes || {}) }; c[a[i]] = c[old]; delete c[old]; return { ...x, subtype_codes: c }; }); }}/></td>
-          <td><input class="w" value=${(v.subtype_codes || {})[t] || typeCode(t)} onInput=${(e) => setCode(t, e.target.value)}/></td>
+          <td>${codeSel((v.subtype_codes || {})[t] || v.code, (c) => setCode(t, c))}</td>
           <td class="nowrap"><button class="icbtn" disabled=${i === 0} onClick=${() => { const a = [...types]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; setTypes(a); }}>↑</button><button class="icbtn" onClick=${() => setTypes(types.filter((_, j) => j !== i))}><${Ic} n="x" s=${14}/></button></td></tr>`)}</tbody></table>
       <div class="row gap mt"><input placeholder="New type e.g. Bullet camera" value=${nt} onInput=${(e) => setNt(e.target.value)}/><${Btn} sm kind="ghost" icon="plus" onClick=${() => { if (nt.trim()) { setTypes([...types, nt.trim()]); setNt(''); } }}>Add type</${Btn}></div>
-      <p class="muted small mt">Waiting for your SKU Excel? Send it and we will load every category/type/feature code exactly as in the sheet. Existing products can be (re)numbered from Products → ⚙ Auto SKU.</p></div>
+      <p class="muted small mt">Brand codes are set in Admin → Brands. Unlisted / no brand = OTH, own brand = ITP.</p></div>
   </div><div class="col-stack">
     <div class="card pad"><h3>Landing page banner & video</h3>
       <p class="muted small">Shown at the top of the category page. Video plays muted on loop (MP4 up to 50 MB, or a YouTube link). The image is used as poster / fallback.</p>

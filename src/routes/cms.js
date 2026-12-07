@@ -3,7 +3,7 @@ const express = require('express');
 const multer = require('multer');
 const { q, one, getSettings, setSetting } = require('../db');
 const { authenticate, allow, audit, hash } = require('../auth');
-const { nextSku } = require('../sku');
+const SKU = require('../sku');
 
 const r = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 60 * 1024 * 1024 } });
@@ -24,24 +24,37 @@ r.get('/products', h(async (req, res) => res.json(await q(`SELECT p.*, c.name ca
 r.get('/products/:id', h(async (req, res) => res.json(await one('SELECT * FROM products WHERE id=$1', [req.params.id]))));
 async function saveProduct(d, id) {
   const slug = slugify(d.slug || d.name);
-  if (!d.sku || !String(d.sku).trim()) d.sku = await nextSku(d, id ? +id : null);
+  if (id && (!d.sku || !String(d.sku).trim())) { const cur = await one('SELECT sku FROM products WHERE id=$1', [id]); if (cur && cur.sku) d.sku = cur.sku; } // never lose an assigned SKU
+  if (!d.sku || !String(d.sku).trim()) d.sku = await SKU.nextSku(d); // auto only when blank — never regenerated on edit
+  else { d.sku = SKU.normalize(d.sku); await SKU.assertUnique(d.sku, id ? +id : null); }
   const vals = [slug, d.name, d.sku || null, d.model || null, d.category_id || null, d.subtype || null, d.brand_id || null, d.art || null,
     (d.image_ids || []).map(Number), +d.price || 0, +d.mrp || 0, +d.buy_price || 0, d.gst_rate === '' || d.gst_rate == null ? 18 : +d.gst_rate, d.hsn || null,
     arr(d.highlights), JSON.stringify(d.specs || []), d.description || null, JSON.stringify(d.faq || []), +d.warranty_months || 12,
     +d.min_stock || 0, !!d.best_seller, d.published !== false, d.serial_tracked !== false, d.meta_title || null, d.meta_desc || null, (d.related || []).map(Number),
-    +d.dealer_price || 0, d.datasheet_id || null, d.feature_code || null, d.unit || 'Nos'];
+    +d.dealer_price || 0, d.datasheet_id || null, d.feature_code || null, d.unit || 'Nos', d.sku_cat || null];
   if (id) return one(`UPDATE products SET slug=$1,name=$2,sku=$3,model=$4,category_id=$5,subtype=$6,brand_id=$7,art=$8,image_ids=$9,price=$10,mrp=$11,buy_price=$12,gst_rate=$13,hsn=$14,
-    highlights=$15,specs=$16,description=$17,faq=$18,warranty_months=$19,min_stock=$20,best_seller=$21,published=$22,serial_tracked=$23,meta_title=$24,meta_desc=$25,related=$26,dealer_price=$27,datasheet_id=$28,feature_code=$29,unit=$30,updated_at=now() WHERE id=$31 RETURNING *`, [...vals, id]);
-  return one(`INSERT INTO products(slug,name,sku,model,category_id,subtype,brand_id,art,image_ids,price,mrp,buy_price,gst_rate,hsn,highlights,specs,description,faq,warranty_months,min_stock,best_seller,published,serial_tracked,meta_title,meta_desc,related,dealer_price,datasheet_id,feature_code,unit,stock)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31) RETURNING *`, [...vals, +d.stock || 0]);
+    highlights=$15,specs=$16,description=$17,faq=$18,warranty_months=$19,min_stock=$20,best_seller=$21,published=$22,serial_tracked=$23,meta_title=$24,meta_desc=$25,related=$26,dealer_price=$27,datasheet_id=$28,feature_code=$29,unit=$30,sku_cat=$31,updated_at=now() WHERE id=$32 RETURNING *`, [...vals, id]);
+  return one(`INSERT INTO products(slug,name,sku,model,category_id,subtype,brand_id,art,image_ids,price,mrp,buy_price,gst_rate,hsn,highlights,specs,description,faq,warranty_months,min_stock,best_seller,published,serial_tracked,meta_title,meta_desc,related,dealer_price,datasheet_id,feature_code,unit,sku_cat,stock)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) RETURNING *`, [...vals, +d.stock || 0]);
 }
-r.post('/products/sku-preview', h(async (req, res) => res.json({ sku: await nextSku(req.body, req.body.id ? +req.body.id : null) })));
-// Generate SKUs in bulk (only_empty=true → only products without a SKU)
+r.get('/sku-meta', h(async (req, res) => { const st = await getSettings(); res.json({ pattern: st.sku_pattern || 'ITP-{CAT}-{BRAND}-{SEQ}', categories: SKU.SKU_CATEGORIES }); }));
+r.post('/products/sku-preview', h(async (req, res) => res.json({ sku: await SKU.previewSku(req.body) })));
+// Generate SKUs for products that have none (existing SKUs are never changed)
 r.post('/products/sku-generate', h(async (req, res) => {
-  const rows = await q(`SELECT id,category_id,subtype,feature_code FROM products ${req.body.only_empty === false ? '' : "WHERE sku IS NULL OR sku=''"} ORDER BY category_id, subtype, id`);
-  if (req.body.only_empty === false) await q('UPDATE products SET sku=NULL WHERE id = ANY($1)', [rows.map(r => r.id)]);
-  for (const p of rows) await q('UPDATE products SET sku=$2 WHERE id=$1', [p.id, await nextSku(p, p.id)]);
+  const rows = await q(`SELECT id,category_id,subtype,brand_id,sku_cat FROM products WHERE sku IS NULL OR sku='' ORDER BY id`);
+  for (const p of rows) await q('UPDATE products SET sku=$2 WHERE id=$1', [p.id, await SKU.nextSku(p)]);
   await audit(req, 'sku_generate', 'product', null, { count: rows.length });
+  res.json({ updated: rows.length });
+}));
+// One-time: renumber ALL products to the ITP standard (for the go-live; old demo SKUs are replaced, quote packages updated)
+r.post('/products/sku-standardize', h(async (req, res) => {
+  if (req.body.confirm !== 'RENUMBER') return res.status(400).json({ error: 'Confirmation missing' });
+  const rows = await q('SELECT id,sku,category_id,subtype,brand_id,sku_cat FROM products ORDER BY category_id, subtype, id');
+  await q(`UPDATE products SET sku=NULL`); await q(`INSERT INTO counters(name,value) VALUES('SKU',0) ON CONFLICT(name) DO UPDATE SET value=0`);
+  const map = {};
+  for (const p of rows) { const n = await SKU.nextSku(p); map[p.sku] = n; await q('UPDATE products SET sku=$2 WHERE id=$1', [p.id, n]); }
+  for (const t of await q('SELECT id, items FROM quote_templates')) await q('UPDATE quote_templates SET items=$2 WHERE id=$1', [t.id, JSON.stringify((t.items || []).map(i => i.sku && map[i.sku] ? { ...i, sku: map[i.sku] } : i))]);
+  await audit(req, 'sku_standardize', 'product', null, { count: rows.length });
   res.json({ updated: rows.length });
 }));
 r.post('/products', h(async (req, res) => { const p = await saveProduct(req.body); await audit(req, 'create', 'product', p.id); res.json(p); }));
@@ -71,7 +84,7 @@ r.post('/products/import', express.text({ type: '*/*', limit: '5mb' }), h(async 
 // Categories / brands / sectors / banners / gallery — simple CRUD
 const simple = {
   categories: ['slug', 'name', 'blurb', 'icon', 'subtypes', 'sort', 'code', 'intro', 'banner_id', 'video_id', 'video_url', 'subtype_codes', 'image_id'],
-  brands: ['name', 'slug', 'logo_id', 'about', 'sort'],
+  brands: ['name', 'slug', 'code', 'logo_id', 'about', 'sort'],
   reviews: ['author', 'rating', 'text', 'review_date', 'photo_url', 'source', 'show', 'sort'],
   sectors: ['slug', 'name', 'icon', 'headline', 'intro', 'packages', 'sort'],
   banners: ['title', 'subtitle', 'image_id', 'link', 'active', 'sort', 'video_id', 'video_url', 'category_id', 'mobile_image_id', 'button'],
@@ -82,6 +95,7 @@ for (const [t, cols] of Object.entries(simple)) {
   r.get(`/${t}`, h(async (req, res) => res.json(await q(`SELECT * FROM ${t} ORDER BY ${cols.includes('sort') ? 'sort,' : ''}id`))));
   r.post(`/${t}`, h(async (req, res) => {
     const d = { ...req.body }; if (cols.includes('slug')) d.slug = slugify(d.slug || d.name);
+    if (t === 'brands' && !d.code) d.code = SKU.brandCodeFor(d.name);
     if (cols.includes('slug') && !d.slug) d.slug = slugify(d.name);
     const v = cols.map(c => JSON_COLS[c] ? JSON.stringify(d[c] || JSON_COLS[c]()) : (d[c] === '' ? null : d[c]));
     res.json(await one(`INSERT INTO ${t}(${cols.join(',')}) VALUES(${cols.map((_, i) => '$' + (i + 1)).join(',')}) RETURNING *`, v));

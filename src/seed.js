@@ -152,10 +152,34 @@ async function seedV3() { // client feedback round 2
   await setSetting('v3', '1');
 }
 
+// SKU standard from client sheet: ITP-{CAT}-{BRAND}-{0001}
+const SKU_TYPE_MAP = {
+  'business-computing': ['DES', { Laptops: 'LAP', Desktops: 'DES', Workstations: 'DES', Monitors: 'MON', Accessories: 'ACC' }],
+  'video-surveillance': ['CAM', { 'IP cameras': 'CAM', 'Analog / HD': 'CAM', PTZ: 'CAM', 'Wi-Fi / 4G': 'CAM', 'NVR / DVR': 'NVR', HDD: 'ACC' }],
+  'enterprise-networking': ['NET', { Switches: 'SWT', Routers: 'WIF', 'Wi-Fi': 'WIF', Racks: 'NET', Cabling: 'ACC' }],
+  'access-attendance': ['ATT', { 'Face / biometric': 'ATT', 'RFID / card': 'ACS', 'Door access': 'ACS', 'Video door phone': 'VDP' }],
+  'power-backup': ['UPS', { 'Online UPS': 'UPS', 'Line-interactive UPS': 'UPS', Inverters: 'UPS', Batteries: 'UPS' }],
+  'print-display': ['PRT', { Printers: 'PRT', MFP: 'PRT', Projectors: 'IFP', 'Interactive panels': 'IFP' }],
+};
+async function seedV31() {
+  const s = await getSettings(true);
+  if (s.v31 === '1') return;
+  const { brandCodeFor, syncCounter } = require('./sku');
+  await setSetting('sku_pattern', 'ITP-{CAT}-{BRAND}-{SEQ}'); await setSetting('sku_seq_digits', '4');
+  for (const c of await q('SELECT * FROM categories')) {
+    const m = SKU_TYPE_MAP[c.slug]; if (!m) continue;
+    const codes = { ...(c.subtype_codes || {}) }; (c.subtypes || '').split(',').map(x => x.trim()).filter(Boolean).forEach(t => { codes[t] = m[1][t] || m[0]; });
+    await q('UPDATE categories SET code=$2, subtype_codes=$3 WHERE id=$1', [c.id, m[0], JSON.stringify(codes)]);
+  }
+  for (const b of await q('SELECT id, name FROM brands')) await q('UPDATE brands SET code=$2 WHERE id=$1', [b.id, brandCodeFor(b.name)]);
+  await syncCounter();
+  await setSetting('v31', '1');
+}
+
 async function seed() {
   await seedAutomations();
   const s = await getSettings(true);
-  if (s.seeded === '1') { await seedV2().catch(e => console.error('[seedV2]', e.message)); await seedV3().catch(e => console.error('[seedV3]', e.message)); return; }
+  if (s.seeded === '1') { await seedV2().catch(e => console.error('[seedV2]', e.message)); await seedV3().catch(e => console.error('[seedV3]', e.message)); await seedV31().catch(e => console.error('[seedV31]', e.message)); return; }
   console.log('[seed] first run — seeding');
   const defaults = {
     company_name: 'IT PARADISE', tagline: 'Technology, integrated. Since 2006.', city: 'Bhilwara, Rajasthan', address: 'Bhilwara, Rajasthan',
@@ -211,6 +235,7 @@ async function seed() {
   await setSetting('seeded', '1');
   await seedV2();
   await seedV3();
+  await seedV31();
 }
 
 async function seedDemo() {
