@@ -217,7 +217,7 @@ export function BgRemove({ mediaId, onClose, onDone }) {
 
 // ================= Appearance (logo, theme, fonts, hero, home sections) =================
 const FONTS = ['Poppins', 'Montserrat', 'Inter', 'Outfit', 'Plus Jakarta Sans', 'Manrope', 'Raleway', 'Nunito', 'Roboto', 'Open Sans', 'Lato', 'Playfair Display', 'DM Serif Display'];
-const SECTION_LABELS = { banners: 'Banner slider (category videos)', categories: 'Shop by category', industries: 'Solutions by industry & project', best: 'Best sellers', reviews: 'Google reviews', how: 'How we work', quote: 'Quote form' };
+const SECTION_LABELS = { banners: 'Banner slider (category videos)', categories: 'Shop by category', industries: 'Solutions by industry & project', best: 'Best sellers', testimonials: 'Testimonials (client references)', reviews: 'Google reviews', how: 'How we work', quote: 'Quote form' };
 export function Appearance() {
   const q = useApi('/api/cms/settings');
   return html`<div><div class="ph"><h1>Appearance</h1><a class="btn b-ghost" href="/" target="_blank"><${Ic} n="ext" s=${15}/> Preview website</a></div><${Load} q=${q}>${(s) => html`<${AppearanceForm} s=${s} reload=${q.reload}/>`}<//></div>`;

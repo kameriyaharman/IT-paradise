@@ -371,3 +371,16 @@ body.editmode [data-edit]{outline:2px dashed #F59E0B;outline-offset:-2px;positio
 @media(max-width:1400px){.qcart span{display:none}.nav{gap:16px}.hdr-in{gap:16px}}
 @media(max-width:1250px){.hdr .search{max-width:42px;min-width:42px;padding:0 11px;overflow:hidden;cursor:pointer;transition:max-width .25s}.hdr .search:focus-within{max-width:260px;min-width:200px}}
 @media(max-width:960px){.hdr .nav{z-index:55;padding-top:4px}}
+/* testimonials */
+.sec-testi{background:linear-gradient(180deg,#F4F7FB,#fff)}
+.ttrack{display:grid;grid-auto-flow:column;grid-auto-columns:min(390px,86%);gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 16px;scrollbar-width:thin}
+.tgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:10px}@media(max-width:960px){.tgrid{grid-template-columns:1fr 1fr}}@media(max-width:620px){.tgrid{grid-template-columns:1fr}.ttrack{grid-auto-columns:86%}}
+.tcard{scroll-snap-align:start;position:relative;margin:0;background:#fff;border:1px solid var(--line);border-radius:18px;padding:26px 22px 20px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--sh);overflow:hidden}
+.tcard:before{content:"";position:absolute;left:0;top:0;right:0;height:4px;background:var(--g-ring)}
+.tq{position:absolute;right:18px;top:2px;font-size:86px;line-height:1;font-family:Georgia,serif;color:var(--sky);pointer-events:none}
+.tproj{align-self:flex-start;font-size:11.5px;font-weight:600;color:var(--blue2);background:var(--sky);border-radius:20px;padding:4px 10px;position:relative}
+.tcard blockquote{margin:0;color:#33415C;font-size:14.5px;line-height:1.65;flex:1;position:relative}
+.tvid{display:inline-flex;gap:6px;align-items:center;color:var(--blue2);font-weight:600;font-size:13px}
+.tcard figcaption{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding-top:14px}
+.tcard figcaption>img:first-child,.tav{width:46px;height:46px;border-radius:50%;object-fit:cover;flex:none}.tav{background:var(--g-blue);color:#fff;display:grid;place-items:center;font-weight:700;font-size:18px}
+.tname{display:flex;flex-direction:column;flex:1;min-width:0}.tname small{color:var(--mut);font-size:12.5px}.tlogo{height:34px;max-width:90px;object-fit:contain;flex:none}

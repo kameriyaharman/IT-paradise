@@ -9,7 +9,7 @@ const { cataloguePdf } = require('../catalogue');
 const NAV_DEFAULT = [{ label: 'Home', url: '/', kind: 'link', on: true }, { label: 'Products', url: '/products', kind: 'products', on: true }, { label: 'Solutions', url: '/solutions', kind: 'solutions', on: true }, { label: 'Brands', url: '/brands', kind: 'brands', on: true }, { label: 'About Us', url: '/about', kind: 'about', on: true }, { label: 'Support', url: '/support', kind: 'support', on: true }, { label: 'Contact', url: '/contact', kind: 'link', on: true }];
 
 const r = express.Router();
-const DEFAULT_SECTIONS = [{ k: 'banners', on: true }, { k: 'categories', on: true }, { k: 'industries', on: true }, { k: 'best', on: true }, { k: 'reviews', on: true }, { k: 'how', on: true }, { k: 'quote', on: true }];
+const DEFAULT_SECTIONS = [{ k: 'banners', on: true }, { k: 'categories', on: true }, { k: 'industries', on: true }, { k: 'best', on: true }, { k: 'testimonials', on: true }, { k: 'reviews', on: true }, { k: 'how', on: true }, { k: 'quote', on: true }];
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const inr = (n) => Number(n || 0).toLocaleString('en-IN');
 
@@ -44,8 +44,9 @@ r.get('/', h(async (req, res) => {
   const b = await base(req);
   const best = await q(`SELECT ${card} FROM products p JOIN categories c ON c.id=p.category_id WHERE p.published AND p.best_seller ORDER BY c.sort, p.id LIMIT 10`);
   const banners = await q('SELECT bn.*, c.slug cslug, c.name cname, c.icon cicon FROM banners bn LEFT JOIN categories c ON c.id=bn.category_id WHERE bn.active ORDER BY bn.sort, bn.id');
-  const reviews = await q(`SELECT * FROM reviews WHERE show ORDER BY sort, id DESC LIMIT 12`);
-  res.render('home', { ...b, best, banners, reviews, title: `${b.s.company_name || 'IT PARADISE'} — Computers, CCTV, Networking & Security in Bhilwara`, desc: 'One partner for computing, security, networking, attendance, power and display — supplied, integrated and supported in Bhilwara, Rajasthan since 2006.' });
+  const reviews = await q(`SELECT * FROM reviews WHERE show AND source<>'testimonial' ORDER BY sort, id DESC LIMIT 12`);
+  const testimonials = await q(`SELECT * FROM reviews WHERE show AND source='testimonial' ORDER BY sort, id DESC LIMIT 12`);
+  res.render('home', { ...b, best, banners, reviews, testimonials, title: `${b.s.company_name || 'IT PARADISE'} — Computers, CCTV, Networking & Security in Bhilwara`, desc: 'One partner for computing, security, networking, attendance, power and display — supplied, integrated and supported in Bhilwara, Rajasthan since 2006.' });
 }));
 
 async function listing(req, res, cat, brand) {
@@ -70,6 +71,11 @@ async function listing(req, res, cat, brand) {
   res.render('listing', { ...b, cat, brand: brand || null, typeCounts, items, total, page, pages: Math.ceil(total / per), brands, query: req.query, title, desc: cat ? `${cat.name}: ${cat.blurb}. Supply + installation available from IT Paradise, Bhilwara.` : 'Computers, CCTV, networking, attendance, UPS, printers and displays — supply + installation in Bhilwara.' });
 }
 r.get('/products', h((req, res) => listing(req, res, null)));
+r.get('/testimonials', h(async (req, res) => {
+  const b = await base(req);
+  const rows = await q(`SELECT * FROM reviews WHERE show AND source='testimonial' ORDER BY sort, id DESC`);
+  res.render('testimonials', { ...b, rows, title: 'Client Testimonials & References | IT Paradise', desc: 'What schools, factories, offices and hospitals say about IT Paradise — CCTV, networking, computers and AMC support.' });
+}));
 r.get('/categories', h(async (req, res) => {
   const b = await base(req);
   res.render('categories', { ...b, title: 'All Categories | IT Paradise', desc: 'Browse all product categories — computing, CCTV, networking, attendance, power backup, printers and displays.' });
@@ -230,7 +236,7 @@ r.get('/dealer/invoice/:id', h(async (req, res, next) => {
 r.get('/robots.txt', h(async (req, res) => { const s = await getSettings(); res.type('text').send(`User-agent: *\nDisallow: /crm\nDisallow: /app\nDisallow: /api\nDisallow: /q/\nDisallow: /pay/\nDisallow: /track/\nDisallow: /dealer\nSitemap: ${s.public_url || ''}/sitemap.xml\n`); }));
 r.get('/sitemap.xml', h(async (req, res) => {
   const s = await getSettings(); const u = s.public_url || '';
-  const urls = ['/', '/products', '/categories', '/about', '/contact', '/support', '/track', '/quote', '/brands', '/gallery',
+  const urls = ['/', '/products', '/categories', '/testimonials', '/about', '/contact', '/support', '/track', '/quote', '/brands', '/gallery',
     ...(await q('SELECT slug FROM categories')).map(c => '/products/' + c.slug), ...(await q('SELECT slug FROM brands WHERE slug IS NOT NULL')).map(c => '/brands/' + c.slug), ...(await q('SELECT slug FROM sectors')).map(c => '/solutions/' + c.slug),
     ...(await q('SELECT slug FROM products WHERE published')).map(p => '/product/' + p.slug), ...(await q('SELECT slug FROM pages')).map(p => '/page/' + p.slug)];
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(x => `<url><loc>${u}${x}</loc></url>`).join('')}</urlset>`);

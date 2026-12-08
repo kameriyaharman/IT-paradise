@@ -85,7 +85,7 @@ r.post('/products/import', express.text({ type: '*/*', limit: '5mb' }), h(async 
 const simple = {
   categories: ['slug', 'name', 'blurb', 'icon', 'subtypes', 'sort', 'code', 'intro', 'banner_id', 'video_id', 'video_url', 'subtype_codes', 'image_id'],
   brands: ['name', 'slug', 'code', 'logo_id', 'about', 'sort'],
-  reviews: ['author', 'rating', 'text', 'review_date', 'photo_url', 'source', 'show', 'sort'],
+  reviews: ['author', 'rating', 'text', 'review_date', 'photo_url', 'source', 'show', 'sort', 'company', 'designation', 'photo_id', 'logo_id', 'video_url', 'project'],
   sectors: ['slug', 'name', 'icon', 'headline', 'intro', 'packages', 'sort'],
   banners: ['title', 'subtitle', 'image_id', 'link', 'active', 'sort', 'video_id', 'video_url', 'category_id', 'mobile_image_id', 'button'],
   gallery: ['image_id', 'caption', 'sort'],

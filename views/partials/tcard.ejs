@@ -1,0 +1,13 @@
+<% const yt = (t.video_url || '').match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/); %>
+<figure class="tcard">
+  <div class="tq">“</div>
+  <% if (t.project) { %><span class="tproj"><%= t.project %></span><% } %>
+  <blockquote><%= t.text %></blockquote>
+  <% if (+t.rating) { %><div class="stars"><% for (let i = 1; i <= 5; i++) { %><%- icon('star', 14, i <= t.rating ? 'on' : '') %><% } %></div><% } %>
+  <% if (t.video_url) { %><a class="tvid" href="<%= t.video_url %>" target="_blank" rel="noopener"><%- icon('play', 18) %> Watch video testimonial</a><% } %>
+  <figcaption>
+    <% if (t.photo_id) { %><img src="/media/<%= t.photo_id %>" alt="<%= t.author %>" loading="lazy"><% } else { %><span class="tav"><%= (t.author || '?').trim()[0] %></span><% } %>
+    <span class="tname"><b><%= t.author %></b><small><%= [t.designation, t.company].filter(Boolean).join(', ') %></small></span>
+    <% if (t.logo_id) { %><img class="tlogo" src="/media/<%= t.logo_id %>" alt="<%= t.company || '' %>" loading="lazy"><% } %>
+  </figcaption>
+</figure>

@@ -6,7 +6,7 @@
   </div>
   <div><h4>Products</h4><% categories.forEach(c => { %><a href="/products/<%= c.slug %>"><%= c.name %></a><% }) %></div>
   <div><h4>Solutions</h4><% sectors.forEach(x => { %><a href="/solutions/<%= x.slug %>"><%= x.name %></a><% }) %></div>
-  <div><h4>Support</h4><a href="#" data-open="enquiry" data-form="Request a quotation (footer)">Request a Quotation</a><a href="#" data-open="service">Request a Service</a><a href="/track">Track Ticket</a><a href="/page/amc-plans">AMC Plans</a><a href="/page/warranty">Warranty &amp; Returns</a><a href="/gallery">Photo Gallery</a><a href="/catalogue/all.pdf" target="_blank">Download Catalogue (PDF)</a><% if (dealerEnabled) { %><a href="<%= dealer ? '/dealer' : '/dealer/login' %>"><%= dealer ? 'Dealer Dashboard' : 'Dealer Login / Register' %></a><% } %></div>
+  <div><h4>Support</h4><a href="#" data-open="enquiry" data-form="Request a quotation (footer)">Request a Quotation</a><a href="#" data-open="service">Request a Service</a><a href="/track">Track Ticket</a><a href="/page/amc-plans">AMC Plans</a><a href="/page/warranty">Warranty &amp; Returns</a><a href="/gallery">Photo Gallery</a><a href="/testimonials">Testimonials</a><a href="/catalogue/all.pdf" target="_blank">Download Catalogue (PDF)</a><% if (dealerEnabled) { %><a href="<%= dealer ? '/dealer' : '/dealer/login' %>"><%= dealer ? 'Dealer Dashboard' : 'Dealer Login / Register' %></a><% } %></div>
   <div><h4>Contact</h4><a href="/contact">Contact Us</a><a href="/about">About Us</a>
     <% if (s.phone_sales) { %><a href="tel:<%= s.phone_sales %>"><%= s.phone_sales %></a><% } %>
     <% if (s.email) { %><a href="mailto:<%= s.email %>"><%= s.email %></a><% } %>

@@ -105,7 +105,7 @@ function Router({ route, user }) {
   }
 }
 
-const ANAV = [['WEBSITE', [['/', 'Overview', 'dash'], ['/guide', 'What is edited where', 'search'], ['/products', 'Products', 'box'], ['/categories', 'Categories', 'list'], ['/brands', 'Brands', 'doc'], ['/sectors', 'Solutions by sector', 'users'], ['/banners', 'Home banners & videos', 'camera'], ['/reviews', 'Google reviews', 'chat'], ['/pages', 'Pages', 'doc'], ['/gallery', 'Photo gallery', 'camera'], ['/catalogue', 'PDF catalogue', 'download']]],
+const ANAV = [['WEBSITE', [['/', 'Overview', 'dash'], ['/guide', 'What is edited where', 'search'], ['/products', 'Products', 'box'], ['/categories', 'Categories', 'list'], ['/brands', 'Brands', 'doc'], ['/sectors', 'Solutions by sector', 'users'], ['/banners', 'Home banners & videos', 'camera'], ['/testimonials', 'Testimonials', 'star'], ['/reviews', 'Google reviews', 'chat'], ['/pages', 'Pages', 'doc'], ['/gallery', 'Photo gallery', 'camera'], ['/catalogue', 'PDF catalogue', 'download']]],
   ['SALES', [['/enquiries', 'Website enquiries', 'chat'], ['/dealers', 'Dealers', 'users']]], ['SETTINGS', [['/appearance', 'Appearance & layout', 'edit'], ['/menu', 'Menu & page positions', 'list'], ['/settings', 'Contact, about & SEO', 'gear'], ['/account', 'My account', 'user']]]];
 function AdminShell({ user, route, onLogout }) {
   const [menu, setMenu] = useState(false);
@@ -117,6 +117,7 @@ function AdminShell({ user, route, onLogout }) {
     case 'categories': return p[1] ? html`<${A2.CategoryEdit} id=${p[1]}/>` : html`<${A2.Categories}/>`;
     case 'brands': case 'sectors': case 'banners': case 'gallery': return html`<div><div class="ph"><h1>${{ brands: 'Brands', sectors: 'Solutions by sector', banners: 'Home banners & videos', gallery: 'Photo gallery' }[p[0]]}</h1></div>${p[0] === 'banners' && html`<p class="muted">The home page slider. Link each banner to a category and add a short video (or YouTube link) — clicking the banner opens that category page.</p>`}<${A.Simple} t=${p[0]}/></div>`;
     case 'reviews': return html`<${A2.Reviews}/>`;
+    case 'testimonials': return html`<${A2.Testimonials}/>`;
     case 'dealers': return html`<${A2.Dealers}/>`;
     case 'menu': return html`<${A2.MenuEditor}/>`;
     case 'catalogue': return html`<${A2.Catalogue}/>`;

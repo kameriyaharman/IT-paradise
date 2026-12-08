@@ -344,3 +344,10 @@ CREATE TRIGGER itp_job_time_t BEFORE UPDATE ON jobs FOR EACH ROW EXECUTE FUNCTIO
 -- v3.1 SKU standard (ITP-CAT-BRAND-0001)
 ALTER TABLE brands ADD COLUMN IF NOT EXISTS code TEXT;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS sku_cat TEXT;
+-- v3.2 testimonials (client references), stored with reviews (source='testimonial')
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS company TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS designation TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS photo_id INT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS logo_id INT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS video_url TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS project TEXT;
