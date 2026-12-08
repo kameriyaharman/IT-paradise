@@ -202,7 +202,7 @@ r.post('/dealer/login', h(async (req, res) => {
 r.post('/dealer/register', h(async (req, res) => {
   const b = await base(req); const f = req.body || {};
   const back = (err) => res.render('dealer-login', { ...b, tab: 'register', err, ok: '', form: f, title: 'Dealer Registration | IT Paradise', desc: '' });
-  if (f.website) return res.redirect('/dealer/login'); // honeypot
+  if (f.hp_x7) return back('Could not submit — please try again.'); // spam trap
   if (!f.firm || !f.name || !f.email || !f.phone || String(f.password || '').length < 6) return back('Please fill firm, name, mobile, email and a password of at least 6 characters.');
   if (await one('SELECT 1 FROM dealers WHERE lower(email)=lower($1)', [f.email.trim()])) return back('This email is already registered — please log in.');
   const { normPhone, notifyRole } = require('../notify');

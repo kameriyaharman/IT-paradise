@@ -20,7 +20,7 @@ const validPhone = (p) => last10(p).length === 10;
 
 r.post('/enquiry', h(async (req, res) => {
   const d = req.body || {};
-  if (d.website) return res.json({ ok: true }); // honeypot
+  if (d.hp_x7) return res.json({ ok: true }); // honeypot
   if (!d.name || !validPhone(d.mobile || d.phone)) return res.status(400).json({ error: 'Please enter your name and a valid 10-digit mobile number' });
   let product = null;
   if (d.product_id) product = await one('SELECT id,name FROM products WHERE id=$1', [+d.product_id]);
@@ -41,7 +41,7 @@ r.post('/enquiry', h(async (req, res) => {
 
 r.post('/service', h(async (req, res) => {
   const d = req.body || {};
-  if (d.website) return res.json({ ok: true });
+  if (d.hp_x7) return res.json({ ok: true });
   if (!validPhone(d.mobile) || !d.problem) return res.status(400).json({ error: 'Please describe the problem and enter your registered mobile number' });
   const phone = normPhone(d.mobile);
   let cust = await one(`SELECT * FROM customers WHERE right(regexp_replace(coalesce(phone,''),'\\D','','g'),10)=$1`, [last10(phone)]);
@@ -78,7 +78,7 @@ r.post('/dealer/order', h(async (req, res) => {
 // Quote list (multi-product) → lead + draft quotation in CRM
 r.post('/quote-request', h(async (req, res) => {
   const d = req.body || {};
-  if (d.website) return res.json({ ok: true });
+  if (d.hp_x7) return res.json({ ok: true });
   if (!d.name || !validPhone(d.mobile)) return res.status(400).json({ error: 'Please enter your name and a valid 10-digit mobile number' });
   const items = (Array.isArray(d.items) ? d.items : []).map(i => ({ id: +i.id, qty: Math.max(1, Math.min(9999, parseInt(i.qty) || 1)) })).filter(i => i.id).slice(0, 60);
   if (!items.length) return res.status(400).json({ error: 'Your quote list is empty' });
