@@ -1,5 +1,5 @@
 // Staff mobile app (Android APK wraps this): role-based dashboards for Owner, Sales, Technician
-import { html, useState, useEffect, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, toast, run, Btn, Search, Empty, waLink, auth, Scanner, STAGES, SOURCES } from './ui.js';
+import { html, useState, useEffect, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, toast, run, Btn, Search, Empty, waLink, auth, Scanner, STAGES, SOURCES, Modal, F, useForm, PolicyGate } from './ui.js';
 import * as S from './p-sales.js';
 import * as Q from './p-quote.js';
 import * as O from './p-ops.js';
@@ -19,16 +19,37 @@ function Header({ user, onLogout }) {
 }
 
 function Attendance() {
-  const [a, setA] = useState(auth.me && auth.me.attendance);
-  const act = async (k) => {
-    let location = null;
-    try { location = await new Promise((ok) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => ok(p.coords.latitude.toFixed(5) + ',' + p.coords.longitude.toFixed(5)), () => ok(null), { timeout: 5000 }) : ok(null)); } catch (e) { }
-    const r = await run(() => api('attendance/' + k, { body: { location } }), k === 'in' ? 'Checked in ✓ — have a great day' : 'Checked out ✓');
-    setA(r); if (auth.me) auth.me.attendance = r; window.dispatchEvent(new Event('itp-att'));
+  const [a, setA] = useState(auth.me && auth.me.attendance); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(null);
+  const getLoc = () => new Promise((ok) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => ok(p.coords.latitude.toFixed(5) + ',' + p.coords.longitude.toFixed(5)), () => ok(null), { timeout: 8000, enableHighAccuracy: true }) : ok(null));
+  const act = async (k, note, loc) => {
+    setBusy(true);
+    try {
+      const location = loc !== undefined ? loc : await getLoc();
+      const r = await api('/api/hr/attendance/check', { body: { act: k, location, note } });
+      if (r.need_note) { setAsk({ msg: r.error, location }); return; }
+      setA(r.attendance); setAsk(null); if (auth.me) auth.me.attendance = r.attendance; window.dispatchEvent(new Event('itp-att'));
+      toast(k === 'in' ? (r.attendance.status === 'pending' ? 'Field attendance sent for approval' : 'Checked in ✓ — have a great day') : 'Checked out ✓', r.attendance.status === 'pending' ? 'warn' : 'ok');
+    } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
   };
+  const st = a && a.status;
   return html`<div class=${'att card' + (a && a.check_in && !a.check_out ? ' on' : '')}><div><small>Attendance · ${new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</small>
-    ${a && a.check_in ? html`<b><${Ic} n="check" s=${15}/> In ${tm(a.check_in)}${a.check_out ? ' · Out ' + tm(a.check_out) : ''}</b>` : html`<b class="muted">Not checked in</b>`}</div>
-    ${!a || !a.check_in ? html`<${Btn} kind="green" icon="pin" onClick=${() => act('in')}>Check in</${Btn}>` : !a.check_out ? html`<${Btn} kind="ghost" icon="logout" onClick=${() => act('out')}>Check out</${Btn}>` : html`<span class="badge t-green">Day complete</span>`}</div>`;
+    ${a && a.check_in ? html`<b><${Ic} n="check" s=${15}/> In ${tm(a.check_in)}${a.check_out ? ' · Out ' + tm(a.check_out) : ''}</b>${st === 'pending' ? html`<small class="t-amber">⏳ Field attendance — waiting for admin approval</small>` : st === 'rejected' ? html`<small class="t-red">✗ Not approved${a.decision_note ? ' · ' + a.decision_note : ''}</small>` : st === 'approved' ? html`<small class="t-green">✓ Field attendance approved</small>` : a.mode === 'office' ? html`<small class="t-green">At office</small>` : ''}` : html`<b class="muted">Not checked in</b>`}</div>
+    ${!a || !a.check_in ? html`<${Btn} kind="green" icon="pin" disabled=${busy} onClick=${() => act('in')}>${busy ? 'Locating…' : 'Check in'}</${Btn}>` : !a.check_out ? html`<${Btn} kind="ghost" icon="logout" disabled=${busy} onClick=${() => act('out')}>Check out</${Btn}>` : html`<span class="badge t-green">Day complete</span>`}
+    ${ask && html`<${Modal} title="Not at office location" onClose=${() => setAsk(null)} foot=${html`<${Btn} kind="ghost" onClick=${() => setAsk(null)}>Cancel</${Btn}><${Btn} onClick=${() => { const n = document.getElementById('fieldnote').value.trim(); if (!n) return toast('Write where you are working', 'err'); act('in', n, ask.location); }}>Send for approval</${Btn}>`}>
+      <p class="small">${ask.msg}</p><${F} l="Field work note (site / customer / reason) *"><input id="fieldnote" placeholder="e.g. Installation at Sangam Textiles, Pur Road"/></${F}></${Modal}>`}</div>`;
+}
+function Leaves() {
+  const q = useApi('/api/hr/leaves?mine=1'); const [nw, setNw] = useState(false);
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const [v, bind] = useForm({ from_date: today, to_date: today, type: 'casual', reason: '', half_day: false });
+  const TYPES = { casual: 'Casual', sick: 'Sick', paid: 'Paid / earned', unpaid: 'Unpaid', comp_off: 'Comp-off' };
+  return html`<div><div class="row gap between"><h3 class="msec">My leaves</h3><${Btn} sm icon="plus" onClick=${() => setNw(true)}>Apply leave</${Btn}></div>
+    <${Load} q=${q}>${(rows) => rows.length ? rows.map(l => html`<div class="mrow card"><div><b>${TYPES[l.type] || l.type} · ${l.days} day${l.days > 1 ? 's' : ''}${l.half_day ? ' (half)' : ''}</b><small>${dt(l.from_date)}${l.to_date !== l.from_date ? ' → ' + dt(l.to_date) : ''} · ${l.reason}</small>${l.decision_note ? html`<small class="muted">Note: ${l.decision_note}</small>` : ''}</div>
+      <div class="r"><${Badge} s=${l.status === 'approved' ? 'active' : l.status === 'pending' ? 'pending_approval' : 'cancelled'}>${l.status}<//>${l.status === 'pending' && html`<button class="linkbtn small" onClick=${async () => { await run(() => api('/api/hr/leaves/' + l.id + '/cancel', { body: {} }), 'Cancelled'); q.reload(); }}>Cancel</button>`}</div></div>`) : html`<${Empty}>No leave applications<//>`}<//>
+    ${nw && html`<${Modal} title="Apply for leave" onClose=${() => setNw(false)} foot=${html`<${Btn} onClick=${async () => { await run(() => api('/api/hr/leaves', { body: v }), 'Leave request sent to admin'); setNw(false); q.reload(); }}>Send request</${Btn}>`}>
+      <div class="form2"><${F} l="From"><input type="date" ...${bind('from_date')}/></${F}><${F} l="To"><input type="date" ...${bind('to_date')}/></${F}>
+      <${F} l="Type"><select ...${bind('type')}>${Object.entries(TYPES).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select></${F}><label class="chk"><input type="checkbox" ...${bind('half_day', 'check')}/> Half day</label>
+      <${F} l="Reason *" full><textarea rows="3" ...${bind('reason')}></textarea></${F}></div><//>`}</div>`;
 }
 
 // ---------- Sales ----------
@@ -102,7 +123,7 @@ function More({ user }) {
 function Me({ user, onLogout }) {
   const t = useApi('tasks');
   return html`<div><div class="card pad center"><span class="av big">${initials(user.name)}</span><h2>${user.name}</h2><p class="muted">${{ owner: 'Owner / Admin', sales: 'Sales executive', tech: 'Technician' }[user.role]} · ${user.email}</p></div>
-    <${Attendance}/><h3 class="msec">My tasks</h3><${Load} q=${t}>${(rows) => rows.length ? rows.map(x => html`<label class=${'chk task card' + (x.done ? ' done' : '')}><input type="checkbox" checked=${x.done} onChange=${async (e) => { await patch('tasks/' + x.id, { done: e.target.checked }); t.reload(); }}/><span>${x.title}</span><small>${dt(x.due)}</small></label>`) : html`<${Empty}>No tasks<//>`}<//>
+    <${Attendance}/><${Leaves}/><h3 class="msec">My tasks</h3><${Load} q=${t}>${(rows) => rows.length ? rows.map(x => html`<label class=${'chk task card' + (x.done ? ' done' : '')}><input type="checkbox" checked=${x.done} onChange=${async (e) => { await patch('tasks/' + x.id, { done: e.target.checked }); t.reload(); }}/><span>${x.title}</span><small>${dt(x.due)}</small></label>`) : html`<${Empty}>No tasks<//>`}<//>
     <h3 class="msec">Security</h3><${Account}/><div class="mt"><${Btn} kind="ghost" icon="logout" onClick=${onLogout}>Logout</${Btn}></div></div>`;
 }
 function Notifs() {
@@ -150,10 +171,13 @@ function useTracker(user) {
 }
 export function MobileApp({ user, route, onLogout }) {
   useTracker(user);
+  const [pol, setPol] = useState(!!(auth.me && auth.me.policy_pending));
+  useEffect(() => { const t = setTimeout(() => { if (auth.me && auth.me.policy_pending) setPol(true); }, 1500); return () => clearTimeout(t); }, []);
   const tabs = TABS[user.role] || TABS.sales; const base = '/' + (route.split(/[/?]/)[1] || '');
   // Desktop-style deep links (#/quotations/12) map to mobile screens
   useEffect(() => { window.scrollTo(0, 0); }, [route]);
   return html`<div class="mapp"><${Header} user=${user} onLogout=${onLogout}/>
     <main class="mmain">${route !== '/' && html`<button class="mback" onClick=${() => history.length > 1 ? history.back() : go('/')}><${Ic} n="back" s=${18}/> Back</button>`}<${Page} route=${route} user=${user} onLogout=${onLogout}/></main>
+    ${pol && html`<${PolicyGate} onDone=${() => setPol(false)}/>`}
     <nav class="mtabs">${tabs.map(([p, l, i]) => html`<a href=${'#' + p} class=${(p === '/' ? base === '/' : base === '/' + p.split('/')[1]) ? 'on' : ''}><${Ic} n=${i} s=${21}/><span>${l}</span></a>`)}</nav></div>`;
 }

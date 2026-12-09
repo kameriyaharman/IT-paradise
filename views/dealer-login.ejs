@@ -5,6 +5,7 @@
     <h1 class="h1">Become an IT Paradise dealer</h1>
     <p class="muted">Registered dealers and resellers get special dealer pricing, can order online and track every order and invoice in one place.</p>
     <ul class="ticks"><li><%- icon('check', 16) %> Dealer prices on every product</li><li><%- icon('check', 16) %> Add to cart &amp; place orders 24×7</li><li><%- icon('check', 16) %> Order status, invoices &amp; dues online</li><li><%- icon('check', 16) %> Dealer catalogue PDF with your prices</li></ul>
+    <% if (typeof query !== 'undefined' && query.app) { %><p><a class="btn btn-sm btn-outline" href="/app">← Staff login</a></p><% } %>
     <p class="muted small">New registrations are approved by our team (usually same day). You will get a WhatsApp message once approved.</p>
   </div>
   <div class="card da-box">

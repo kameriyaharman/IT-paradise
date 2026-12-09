@@ -15,7 +15,8 @@ const arr = (v) => Array.isArray(v) ? v : String(v || '').split('\n').map(x => x
 
 r.post('/media', upload.array('files', 20), h(async (req, res) => {
   const ids = [];
-  for (const f of req.files || []) ids.push((await one('INSERT INTO media(filename,mime,data) VALUES($1,$2,$3) RETURNING id', [f.originalname, f.mimetype, f.buffer])).id);
+  const priv = req.query.private === '1';
+  for (const f of req.files || []) { const o = await require('../media').optimise(f.buffer, f.mimetype); ids.push((await one('INSERT INTO media(filename,mime,data,private,width,height) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [f.originalname, o.mime, o.buf, priv, o.width || null, o.height || null])).id); }
   res.json({ ids });
 }));
 
@@ -31,11 +32,12 @@ async function saveProduct(d, id) {
     (d.image_ids || []).map(Number), +d.price || 0, +d.mrp || 0, +d.buy_price || 0, d.gst_rate === '' || d.gst_rate == null ? 18 : +d.gst_rate, d.hsn || null,
     arr(d.highlights), JSON.stringify(d.specs || []), d.description || null, JSON.stringify(d.faq || []), +d.warranty_months || 12,
     +d.min_stock || 0, !!d.best_seller, d.published !== false, d.serial_tracked !== false, d.meta_title || null, d.meta_desc || null, (d.related || []).map(Number),
-    +d.dealer_price || 0, d.datasheet_id || null, d.feature_code || null, d.unit || 'Nos', d.sku_cat || null];
+    +d.dealer_price || 0, d.datasheet_id || null, d.feature_code || null, d.unit || 'Nos', d.sku_cat || null,
+    JSON.stringify((d.links || []).filter(l => l && l.url).map(l => ({ label: String(l.label || 'View').slice(0, 60), url: String(l.url).trim(), show: l.show !== false })))];
   if (id) return one(`UPDATE products SET slug=$1,name=$2,sku=$3,model=$4,category_id=$5,subtype=$6,brand_id=$7,art=$8,image_ids=$9,price=$10,mrp=$11,buy_price=$12,gst_rate=$13,hsn=$14,
-    highlights=$15,specs=$16,description=$17,faq=$18,warranty_months=$19,min_stock=$20,best_seller=$21,published=$22,serial_tracked=$23,meta_title=$24,meta_desc=$25,related=$26,dealer_price=$27,datasheet_id=$28,feature_code=$29,unit=$30,sku_cat=$31,updated_at=now() WHERE id=$32 RETURNING *`, [...vals, id]);
-  return one(`INSERT INTO products(slug,name,sku,model,category_id,subtype,brand_id,art,image_ids,price,mrp,buy_price,gst_rate,hsn,highlights,specs,description,faq,warranty_months,min_stock,best_seller,published,serial_tracked,meta_title,meta_desc,related,dealer_price,datasheet_id,feature_code,unit,sku_cat,stock)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) RETURNING *`, [...vals, +d.stock || 0]);
+    highlights=$15,specs=$16,description=$17,faq=$18,warranty_months=$19,min_stock=$20,best_seller=$21,published=$22,serial_tracked=$23,meta_title=$24,meta_desc=$25,related=$26,dealer_price=$27,datasheet_id=$28,feature_code=$29,unit=$30,sku_cat=$31,links=$32,updated_at=now() WHERE id=$33 RETURNING *`, [...vals, id]);
+  return one(`INSERT INTO products(slug,name,sku,model,category_id,subtype,brand_id,art,image_ids,price,mrp,buy_price,gst_rate,hsn,highlights,specs,description,faq,warranty_months,min_stock,best_seller,published,serial_tracked,meta_title,meta_desc,related,dealer_price,datasheet_id,feature_code,unit,sku_cat,links,stock)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) RETURNING *`, [...vals, +d.stock || 0]);
 }
 r.get('/sku-meta', h(async (req, res) => { const st = await getSettings(); res.json({ pattern: st.sku_pattern || 'ITP-{CAT}-{BRAND}-{SEQ}', categories: SKU.SKU_CATEGORIES }); }));
 r.post('/products/sku-preview', h(async (req, res) => res.json({ sku: await SKU.previewSku(req.body) })));
@@ -170,6 +172,19 @@ r.post('/reviews/fetch-google', h(async (req, res) => {
   }
   if (j.rating) { await setSetting('google_rating', j.rating); await setSetting('google_rating_count', j.userRatingCount || ''); }
   res.json({ added, rating: j.rating, count: j.userRatingCount, note: 'Google API returns the 5 most relevant reviews. New ones are hidden until you tick “Show”.' });
+}));
+
+// ---------- Ready-made logo designs (theme colours) ----------
+r.post('/logo-design', h(async (req, res) => {
+  const name = String(req.body.name || '').replace(/[^a-z]/g, '');
+  const file = require('path').join(__dirname, '../../public/img/logos', name + '.svg');
+  if (!require('fs').existsSync(file)) return res.status(404).json({ error: 'Design not found' });
+  const svg = require('fs').readFileSync(file);
+  let png = null; try { png = await require('sharp')(svg, { density: 300 }).resize(512, 512).png().toBuffer(); } catch (e) { }
+  const m = await one('INSERT INTO media(filename,mime,data) VALUES($1,$2,$3) RETURNING id', [name + '.png', 'image/png', png || svg]);
+  await setSetting('logo_id', String(m.id)); await setSetting('logo_show_text', '1');
+  await audit(req, 'logo_design', 'settings', null, { name });
+  res.json({ logo_id: m.id });
 }));
 
 // ---------- Dealers ----------

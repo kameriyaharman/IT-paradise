@@ -60,10 +60,10 @@
   <% banners.forEach((b, i) => { const yt = (b.video_url || '').match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/); %>
     <a class="bs-slide<%= i === 0 ? ' on' : '' %>" href="<%= b.link || (b.cslug ? '/products/' + b.cslug : '#') %>" aria-label="<%= b.title %>">
       <div class="bs-media">
-        <% if (b.video_id) { %><video muted loop playsinline preload="<%= i === 0 ? 'auto' : 'none' %>" <%- b.image_id ? 'poster="/media/' + b.image_id + '"' : '' %> data-src="/media/<%= b.video_id %>"></video>
+        <% if (b.video_id) { %><video muted loop playsinline preload="<%= i === 0 ? 'auto' : 'none' %>" <%- b.image_id ? 'poster="/media/' + b.image_id + '?w=1600"' : '' %> data-src="/media/<%= b.video_id %>"></video>
         <% } else if (yt) { %><iframe data-src="https://www.youtube-nocookie.com/embed/<%= yt[1] %>?autoplay=1&mute=1&loop=1&playlist=<%= yt[1] %>&controls=0&modestbranding=1&playsinline=1&rel=0" title="<%= b.title %>" allow="autoplay; encrypted-media" tabindex="-1"></iframe>
         <% } else if (b.video_url) { %><video muted loop playsinline preload="none" data-src="<%= b.video_url %>"></video>
-        <% } else if (b.image_id) { %><picture><% if (b.mobile_image_id) { %><source media="(max-width:640px)" srcset="/media/<%= b.mobile_image_id %>"><% } %><img src="/media/<%= b.image_id %>" alt="<%= b.title %>" <%- i ? 'loading="lazy"' : '' %>></picture>
+        <% } else if (b.image_id) { %><picture><% if (b.mobile_image_id) { %><source media="(max-width:640px)" srcset="/media/<%= b.mobile_image_id %>?w=800"><% } %><img src="/media/<%= b.image_id %>?w=1600" srcset="/media/<%= b.image_id %>?w=800 800w, /media/<%= b.image_id %>?w=1600 1600w" sizes="100vw" alt="<%= b.title %>" <%- i ? 'loading="lazy"' : '' %>></picture>
         <% } else { %><div class="bs-art"><%- art(heroArt[b.cslug] || 'laptop') %></div><% } %>
       </div>
       <div class="bs-copy"><% if (b.cname) { %><span class="eyebrow light">CATEGORY</span><% } %><b><%= b.title %></b><span><%= b.subtitle %></span><span class="btn btn-primary btn-sm"><%= b.button || 'Explore' %> <%- icon('arrow', 14) %></span></div>
@@ -79,7 +79,7 @@
   <div class="cats">
     <% const carts = {'business-computing':'laptop','video-surveillance':'dome','enterprise-networking':'ap','access-attendance':'attendance','power-backup':'ups','print-display':'mfp'}; %>
     <% categories.forEach(c => { %>
-    <a href="/products/<%= c.slug %>" class="cat"><div class="cat-img"><% if (c.image_id) { %><img src="/media/<%= c.image_id %>" alt="" loading="lazy"><% } else { %><%- art(carts[c.slug]) %><% } %></div><b><%= c.name %></b><span><%= c.blurb %></span><small><%= c.count %> products</small></a>
+    <a href="/products/<%= c.slug %>" class="cat"><div class="cat-img"><% if (c.image_id) { %><img src="/media/<%= c.image_id %>?w=480" alt="" loading="lazy"><% } else { %><%- art(carts[c.slug]) %><% } %></div><b><%= c.name %></b><span><%= c.blurb %></span><small><%= c.count %> products</small></a>
     <% }) %>
   </div>
 </div></section>

@@ -31,6 +31,12 @@ async function authenticate(req, res, next) {
   } catch (e) { return res.status(401).json({ error: 'Session expired' }); }
 }
 
+// Same rules as authenticate, but returns the user (or null) — used for private media
+async function userFromRequest(req) {
+  let user = null; await authenticate(req, { status: () => ({ json: () => null }) }, () => { user = req.user; });
+  return user;
+}
+
 // Backend role gate: allow(...roles)
 const allow = (...roles) => (req, res, next) =>
   roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'Not permitted for your role' });
@@ -42,4 +48,4 @@ async function audit(req, action, entity, entityId, detail) {
   } catch (e) { /* never block on audit */ }
 }
 
-module.exports = { sign, login, authenticate, allow, audit, hash: (p) => bcrypt.hash(p, 10), SECRET };
+module.exports = { userFromRequest, sign, login, authenticate, allow, audit, hash: (p) => bcrypt.hash(p, 10), SECRET };

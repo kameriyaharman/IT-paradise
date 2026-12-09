@@ -1,4 +1,4 @@
-import { html, render, useState, useEffect, api, auth, useRoute, go, Ic, initials, toast, Btn, useForm, F, ago } from './ui.js';
+import { html, render, useState, useEffect, api, auth, useRoute, go, Ic, initials, toast, Btn, useForm, F, ago, PolicyGate } from './ui.js';
 import * as S from './p-sales.js';
 import * as Q from './p-quote.js';
 import * as O from './p-ops.js';
@@ -24,6 +24,7 @@ export function Login({ onDone }) {
     ${err && html`<p class="t-red small">${err}</p>`}
     <button class="btn b-pri big">Login</button>
     <p class="muted small center">Forgot password? Ask the owner to reset it from Team.</p>
+    ${!ADMIN && html`<a class="dealer-entry" href="/dealer/login?app=1"><b>Dealer / reseller?</b><span>Login to dealer portal — dealer prices, cart & orders →</span></a>`}
     ${MOBILE && /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && html`<p class="ios-tip">iPhone: tap <b>Share</b> → <b>Add to Home Screen</b> to install the IT Paradise app.</p>`}${!MOBILE && html`<p class="small center"><a class="t-blue" href="/download/app">Download staff Android app</a></p>`}
   </form></div>`;
 }
@@ -46,17 +47,18 @@ function GlobalSearch() {
 }
 
 const NAV = [
-  ['SALES', [['/', 'Dashboard', 'dash'], ['/inbox', 'WhatsApp inbox', 'chat'], ['/leads', 'Leads & pipeline', 'funnel'], ['/followups', 'Follow-ups', 'phone'], ['/quotations', 'Quotations', 'doc'], ['/orders', 'Orders & invoices', 'cart'], ['/payments', 'Payments & dues', 'rupee'], ['/customers', 'Customers', 'user']]],
+  ['SALES', [['/', 'Dashboard', 'dash'], ['/inbox', 'WhatsApp inbox', 'chat'], ['/leads', 'Leads & pipeline', 'funnel'], ['/followups', 'Follow-ups', 'phone'], ['/quotations', 'Quotations', 'doc'], ['/quote-templates', 'Quotation templates', 'list'], ['/orders', 'Orders & invoices', 'cart'], ['/payments', 'Payments & dues', 'rupee'], ['/customers', 'Customers', 'user']]],
   ['OPERATIONS', [['/stock', 'Stock & purchase', 'box'], ['/service', 'Service & AMC', 'tool'], ['/team', 'Team & tasks', 'users', 'owner']]],
   ['INSIGHTS', [['/reports', 'Reports', 'chart', 'owner'], ['/automations', 'Automations', 'zap', 'owner']]],
   ['SETUP', [['/settings', 'Settings & integrations', 'gear', 'owner']]],
 ];
 
 function Shell({ user, route, children, onLogout }) {
-  const [menu, setMenu] = useState(false); const [notif, setNotif] = useState(false); const [unread, setUnread] = useState(0);
+  const [menu, setMenu] = useState(false); const [notif, setNotif] = useState(false); const [unread, setUnread] = useState(0); const [pol, setPol] = useState(!!(auth.me && auth.me.policy_pending));
+  useEffect(() => { const t = setTimeout(() => { if (auth.me && auth.me.policy_pending) setPol(true); }, 1500); return () => clearTimeout(t); }, []);
   useEffect(() => { const f = () => api('notifications').then(d => setUnread(d.unread)).catch(() => { }); f(); const t = setInterval(f, 30000); return () => clearInterval(t); }, []);
   const base = '/' + (route.split(/[/?]/)[1] || '');
-  return html`<div class=${'shell' + (menu ? ' menu-open' : '')} onClick=${() => notif && setNotif(false)}>
+  return html`<div class=${'shell' + (menu ? ' menu-open' : '')} onClick=${() => notif && setNotif(false)}>${pol && html`<${PolicyGate} onDone=${() => setPol(false)}/>`}
     <aside class="side">
       <a class="brand" href="#/"><img src="/logo" width="34"/><div><b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small></div></a>
       <div class="side-tag">BUSINESS CRM</div>
@@ -89,6 +91,7 @@ function Router({ route, user }) {
     case 'leads': return p[1] ? html`<${S.LeadDetail} id=${p[1]} user=${user}/>` : html`<${S.Leads} user=${user}/>`;
     case 'followups': return html`<${S.Followups} user=${user}/>`;
     case 'customers': return p[1] ? html`<${S.CustomerDetail} id=${p[1]} user=${user}/>` : html`<${S.Customers}/>`;
+    case 'quote-templates': return html`<${Q.QuoteTemplates} user=${user}/>`;
     case 'quotations': return p[1] ? html`<${Q.QuoteEditor} id=${p[1]} user=${user}/>` : html`<${Q.Quotations} user=${user}/>`;
     case 'orders': return p[1] ? html`<${Q.OrderDetail} id=${p[1]} user=${user}/>` : html`<${Q.Orders} user=${user}/>`;
     case 'payments': return html`<${Q.Payments} user=${user}/>`;
@@ -105,7 +108,7 @@ function Router({ route, user }) {
   }
 }
 
-const ANAV = [['WEBSITE', [['/', 'Overview', 'dash'], ['/guide', 'What is edited where', 'search'], ['/products', 'Products', 'box'], ['/categories', 'Categories', 'list'], ['/brands', 'Brands', 'doc'], ['/sectors', 'Solutions by sector', 'users'], ['/banners', 'Home banners & videos', 'camera'], ['/testimonials', 'Testimonials', 'star'], ['/reviews', 'Google reviews', 'chat'], ['/pages', 'Pages', 'doc'], ['/gallery', 'Photo gallery', 'camera'], ['/catalogue', 'PDF catalogue', 'download']]],
+const ANAV = [['WEBSITE', [['/', 'Overview', 'dash'], ['/guide', 'What is edited where', 'search'], ['/products', 'Products', 'box'], ['/categories', 'Categories', 'list'], ['/brands', 'Brands', 'doc'], ['/sectors', 'Solutions by sector', 'users'], ['/banners', 'Home banners & videos', 'camera'], ['/testimonials', 'Testimonials', 'star'], ['/pages', 'Pages', 'doc'], ['/gallery', 'Photo gallery', 'camera'], ['/catalogue', 'PDF catalogue', 'download']]],
   ['SALES', [['/enquiries', 'Website enquiries', 'chat'], ['/dealers', 'Dealers', 'users']]], ['SETTINGS', [['/appearance', 'Appearance & layout', 'edit'], ['/menu', 'Menu & page positions', 'list'], ['/settings', 'Contact, about & SEO', 'gear'], ['/account', 'My account', 'user']]]];
 function AdminShell({ user, route, onLogout }) {
   const [menu, setMenu] = useState(false);

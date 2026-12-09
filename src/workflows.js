@@ -66,8 +66,13 @@ async function saveQuotation(data, user) {
     }
     const sd = await getSettings();
     const X = (k) => (k in data ? (data[k] === '' ? null : data[k]) : qt[k]);
-    await c.q(`UPDATE quotations SET site_id=$2, party_address=$3, reference=$4, contact_person=$5, contact_phone=$6, subject=$7, doc_type=coalesce($8,'tax_invoice'), supply_type=coalesce($9,'goods') WHERE id=$1`,
-      [qt.id, X('site_id') || null, X('party_address'), X('reference'), X('contact_person'), X('contact_phone'), X('subject'), X('doc_type'), X('supply_type')]);
+    await c.q(`UPDATE quotations SET site_id=$2, party_address=$3, reference=$4, contact_person=$5, contact_phone=$6, subject=$7, doc_type=coalesce($8,'tax_invoice'), supply_type=coalesce($9,'goods'), price_mode=coalesce($10,'exclusive') WHERE id=$1`,
+      [qt.id, X('site_id') || null, X('party_address'), X('reference'), X('contact_person'), X('contact_phone'), X('subject'), X('doc_type'), X('supply_type'), X('price_mode')]);
+    // remember custom (non-catalogue) lines for next quotations
+    for (const i of items.filter(x => !x.product_id && x.description && String(x.description).trim().length > 2)) {
+      await c.q(`INSERT INTO quote_lines(description,rate,gst_rate,created_by) VALUES($1,$2,$3,$4) ON CONFLICT (lower(description)) DO UPDATE SET rate=EXCLUDED.rate, gst_rate=EXCLUDED.gst_rate, uses=quote_lines.uses+1, last_used=now()`,
+        [String(i.description).trim().slice(0, 300), +i.rate || 0, i.gst_rate == null ? 18 : +i.gst_rate, user && user.id || null]);
+    }
     await c.q('UPDATE quotations SET terms=$2, delivery_terms=$3 WHERE id=$1', [qt.id, data.terms != null ? data.terms : (qt.terms || sd.quote_terms || null), data.delivery_terms != null ? data.delivery_terms : (qt.delivery_terms || sd.delivery_terms || null)]);
     for (const i of items)
       await c.q('INSERT INTO quotation_items(quotation_id,product_id,description,qty,rate,buy_rate,gst_rate,amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',

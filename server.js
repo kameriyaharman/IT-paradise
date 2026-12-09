@@ -49,8 +49,20 @@ app.use('/vendor/htm', express.static(path.join(__dirname, 'node_modules/htm/dis
 
 app.get('/media/:id', async (req, res) => {
   const id = +req.params.id || 0;
-  const meta = await one('SELECT mime, octet_length(data)::int size, filename FROM media WHERE id=$1', [id]);
+  const meta = await one('SELECT mime, octet_length(data)::int size, filename, private FROM media WHERE id=$1', [id]);
   if (!meta) return res.status(404).end();
+  if (meta.private) { // staff documents: owner only (Bearer, cookie or short file token)
+    const u = await require('./src/auth').userFromRequest(req).catch(() => null);
+    if (!u || u.role !== 'owner') return res.status(403).send('Private file');
+    res.setHeader('Cache-Control', 'private, no-store');
+    const m = await one('SELECT data FROM media WHERE id=$1', [id]); res.setHeader('Content-Type', meta.mime || 'application/octet-stream'); return res.end(m.data);
+  }
+  const w = +req.query.w;
+  if (w > 0 && /^image\/(jpeg|jpg|png|webp)$/.test(meta.mime || '')) {
+    const m = await one('SELECT data FROM media WHERE id=$1', [id]);
+    const v = await require('./src/media').variant(id, m.data, meta.mime, w, /image\/webp/.test(req.headers.accept || ''));
+    if (v) { res.setHeader('Content-Type', v.mime); res.setHeader('Vary', 'Accept'); res.setHeader('Cache-Control', 'public, max-age=2592000, immutable'); return res.end(v.buf); }
+  }
   res.setHeader('Content-Type', meta.mime || 'image/jpeg');
   res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
   res.setHeader('Accept-Ranges', 'bytes');
@@ -82,6 +94,10 @@ app.get('/api/brand', async (req, res) => {
 const tallyRoutes = require('./src/routes/tally');
 app.use('/api/tally-bridge', tallyRoutes.bridge);
 app.use('/api/tally', tallyRoutes.owner);
+app.use('/api/hr', require('./src/routes/staff'));
+const connectRoutes = require('./src/routes/connect');
+app.use(connectRoutes.pub);
+app.use('/api/sites', connectRoutes.admin);
 
 app.use('/webhooks', require('./src/routes/webhooks'));
 app.use('/api/cms', require('./src/routes/cms'));

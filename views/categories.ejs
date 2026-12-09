@@ -7,7 +7,7 @@
   <div class="allcats" data-edit="/admin#/categories" data-edit-label="Categories">
     <% categories.forEach(c => { %>
     <div class="allcat">
-      <a href="/products/<%= c.slug %>" class="ac-img"><% if (c.image_id || c.banner_id) { %><img src="/media/<%= c.image_id || c.banner_id %>" alt="<%= c.name %>" loading="lazy"><% } else { %><%- art(carts[c.slug] || 'laptop') %><% } %></a>
+      <a href="/products/<%= c.slug %>" class="ac-img"><% if (c.image_id || c.banner_id) { %><img src="/media/<%= c.image_id || c.banner_id %>?w=640" alt="<%= c.name %>" loading="lazy"><% } else { %><%- art(carts[c.slug] || 'laptop') %><% } %></a>
       <div class="ac-body">
         <a href="/products/<%= c.slug %>" class="ac-name"><%= c.name %></a>
         <p class="muted small"><%= c.blurb %></p>

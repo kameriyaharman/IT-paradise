@@ -351,3 +351,52 @@ ALTER TABLE reviews ADD COLUMN IF NOT EXISTS photo_id INT;
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS logo_id INT;
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS video_url TEXT;
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS project TEXT;
+-- v3.3 private media (staff ID proofs etc. never public)
+ALTER TABLE media ADD COLUMN IF NOT EXISTS private BOOLEAN DEFAULT FALSE;
+ALTER TABLE media ADD COLUMN IF NOT EXISTS width INT;
+ALTER TABLE media ADD COLUMN IF NOT EXISTS height INT;
+-- v3.3 third-party product links [{label,url,show}]
+ALTER TABLE products ADD COLUMN IF NOT EXISTS links JSONB DEFAULT '[]';
+-- v3.3 quotation improvements
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS price_mode TEXT DEFAULT 'exclusive';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS is_master BOOLEAN DEFAULT TRUE;
+CREATE TABLE IF NOT EXISTS quote_lines (
+  id SERIAL PRIMARY KEY, description TEXT NOT NULL, rate NUMERIC DEFAULT 0, gst_rate NUMERIC DEFAULT 18, hsn TEXT,
+  uses INT DEFAULT 1, last_used TIMESTAMPTZ DEFAULT now(), created_by INT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS quote_lines_desc ON quote_lines (lower(description));
+ALTER TABLE quote_templates ADD COLUMN IF NOT EXISTS terms TEXT;
+ALTER TABLE quote_templates ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE quote_templates ADD COLUMN IF NOT EXISTS created_by INT;
+ALTER TABLE quote_templates ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now();
+-- v3.3 staff: geofenced attendance, field approval, HR records, policy, leave
+CREATE TABLE IF NOT EXISTS office_locations (id SERIAL PRIMARY KEY, name TEXT NOT NULL, lat DOUBLE PRECISION NOT NULL, lng DOUBLE PRECISION NOT NULL, radius_m INT DEFAULT 150, active BOOLEAN DEFAULT TRUE);
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'present';
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS mode TEXT DEFAULT 'office';
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS office_id INT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS distance_m INT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS note TEXT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS decided_by INT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS decision_note TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_id INT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS designation TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dob DATE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS joining_date DATE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS emergency_name TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS emergency_phone TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS blood_group TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS hr_notes TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS field_staff BOOLEAN DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS staff_docs (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id) ON DELETE CASCADE, kind TEXT, title TEXT, media_id INT, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS staff_refs (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id) ON DELETE CASCADE, name TEXT, relation TEXT, phone TEXT, note TEXT, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS policy_acceptances (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id) ON DELETE CASCADE, version INT, accepted_at TIMESTAMPTZ DEFAULT now(), ip TEXT, UNIQUE(user_id, version));
+CREATE TABLE IF NOT EXISTS leaves (
+  id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id) ON DELETE CASCADE, from_date DATE NOT NULL, to_date DATE NOT NULL,
+  type TEXT DEFAULT 'casual', half_day BOOLEAN DEFAULT FALSE, reason TEXT, status TEXT DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+  decided_by INT, decided_at TIMESTAMPTZ, decision_note TEXT, created_at TIMESTAMPTZ DEFAULT now()
+);
+-- v3.3 multiple websites connected to the CRM
+CREATE TABLE IF NOT EXISTS connected_sites (id SERIAL PRIMARY KEY, name TEXT NOT NULL, domain TEXT, api_key TEXT UNIQUE NOT NULL, active BOOLEAN DEFAULT TRUE, thank_you_url TEXT, last_lead_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now());
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS site_key_id INT;

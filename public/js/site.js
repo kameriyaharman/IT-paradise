@@ -59,7 +59,7 @@
   // Tabs
   $$('.tab-h button').forEach(b => b.addEventListener('click', () => { $$('.tab-h button').forEach(x => x.classList.toggle('on', x === b)); $$('.tab-b').forEach(p => p.classList.toggle('on', p.dataset.pane === b.dataset.tab)); }));
   // Gallery thumbs
-  $$('.pd-thumbs button').forEach(b => b.addEventListener('click', () => { $$('.pd-thumbs button').forEach(x => x.classList.toggle('on', x === b)); $('#pdMain').innerHTML = b.dataset.src ? `<img class="art big" src="${b.dataset.src}" alt="">` : b.innerHTML; }));
+  $$('.pd-thumbs button').forEach(b => b.addEventListener('click', () => { $$('.pd-thumbs button').forEach(x => x.classList.toggle('on', x === b)); const m = $('#pdMain'); const old = m.querySelector('img, svg'); const t = document.createElement('div'); t.innerHTML = b.dataset.src ? `<img class="art big" src="${b.dataset.src}?w=960" data-full="${b.dataset.src}" alt="">` : b.innerHTML; const n = t.firstElementChild; if (old) old.replaceWith(n); else m.prepend(n); }));
   // Bought together → add to quick enquiry
   $$('[data-add]').forEach(b => b.addEventListener('click', () => {
     const f = b.closest('.pd2').querySelector('form'); const items = f.items.value ? f.items.value.split(' | ') : [];
@@ -250,27 +250,52 @@
     load(slides[0]); show(0);
   }
 
-  // Product image zoom: hover magnifier on desktop + full-screen zoom viewer on click/tap
+  // Product image zoom: desktop = lens + side zoom window (full image always visible);
+  // click/tap = full-screen viewer with zoom that never crops the edges (pan is clamped, pinch-zoom on phones)
   const main = $('#pdMain[data-zoomable]');
   if (main) {
-    const srcs = () => { const t = $$('.pd-thumbs button[data-src]').map(b => b.dataset.src); return t.length ? t : [$('img', main) && $('img', main).src].filter(Boolean); };
-    if (matchMedia('(pointer:fine)').matches) {
-      main.addEventListener('mousemove', (e) => { const im = $('img, svg', main); if (!im) return; const r = main.getBoundingClientRect(); im.style.transformOrigin = `${(e.clientX - r.left) / r.width * 100}% ${(e.clientY - r.top) / r.height * 100}%`; im.style.transform = 'scale(2.1)'; });
-      main.addEventListener('mouseleave', () => { const im = $('img, svg', main); if (im) { im.style.transform = ''; } });
+    const fullSrc = (im) => im && (im.dataset.full || im.currentSrc || im.src);
+    const srcs = () => { const t = $$('.pd-thumbs button[data-src]').map(b => b.dataset.src); return t.length ? t : [fullSrc($('img', main))].filter(Boolean); };
+    if (matchMedia('(pointer:fine)').matches && innerWidth > 960) {
+      const lens = document.createElement('div'); lens.className = 'zlens'; main.appendChild(lens);
+      const pane = document.createElement('div'); pane.className = 'zpane'; main.closest('.pd').appendChild(pane);
+      let paneSrc = '';
+      main.addEventListener('mousemove', (e) => {
+        const im = $('img', main); if (!im) { pane.style.display = 'none'; return; }
+        const ir = im.getBoundingClientRect(); const mr = main.getBoundingClientRect();
+        const x = Math.min(Math.max(e.clientX - ir.left, 0), ir.width), y = Math.min(Math.max(e.clientY - ir.top, 0), ir.height);
+        pane.style.display = 'block'; const Z = 2.6; const lw = ir.width / Z, lh = Math.min(ir.height, lw * (pane.offsetHeight / pane.offsetWidth || 0.8));
+        const lx = Math.min(Math.max(x - lw / 2, 0), ir.width - lw), ly = Math.min(Math.max(y - lh / 2, 0), ir.height - lh);
+        lens.style.cssText = `display:block;width:${lw}px;height:${lh}px;left:${ir.left - mr.left + lx}px;top:${ir.top - mr.top + ly}px`;
+        const src = fullSrc(im); if (src !== paneSrc) { pane.style.backgroundImage = `url("${src}")`; paneSrc = src; }
+        const bw = pane.offsetWidth * ir.width / lw, bh = pane.offsetHeight * ir.height / lh;
+        pane.style.backgroundSize = `${bw}px ${bh}px`; pane.style.backgroundPosition = `${-lx * bw / ir.width}px ${-ly * bh / ir.height}px`; pane.style.display = 'block';
+      });
+      main.addEventListener('mouseleave', () => { lens.style.display = 'none'; pane.style.display = 'none'; });
     }
     main.addEventListener('click', () => {
-      const list = srcs(); const curSrc = ($('img', main) || {}).src;
-      let i = Math.max(0, list.findIndex(x => curSrc && curSrc.endsWith(x)));
+      const list = srcs(); const curSrc = fullSrc($('img', main));
+      let i = Math.max(0, list.findIndex(x => curSrc && (curSrc === x || curSrc.split('?')[0].endsWith(x.split('?')[0]))));
       const box = document.createElement('div'); box.className = 'zoombox';
-      box.innerHTML = `<button class="zb-x" aria-label="Close">×</button>${list.length > 1 ? '<button class="zb-p" aria-label="Previous">‹</button><button class="zb-n" aria-label="Next">›</button>' : ''}<div class="zb-stage"></div><p class="zb-tip">Click / double-tap to zoom · drag to move</p>`;
-      const stage = $('.zb-stage', box); let z = 1, px = 0, py = 0, drag = null;
-      const apply = () => { const im = $('img, svg', stage); if (im) im.style.transform = `translate(${px}px,${py}px) scale(${z})`; box.classList.toggle('zoomed', z > 1); };
-      const render = () => { z = 1; px = py = 0; stage.innerHTML = list.length ? `<img src="${list[i]}" alt="" draggable="false">` : main.innerHTML.replace(/<span class="zoom-hint">.*?<\/span>/, ''); apply(); };
-      stage.addEventListener('click', (e) => { if (drag && drag.moved) return; const r = stage.getBoundingClientRect(); if (z === 1) { z = 2.6; px = (r.width / 2 - (e.clientX - r.left)) * 1.6; py = (r.height / 2 - (e.clientY - r.top)) * 1.6; } else { z = 1; px = py = 0; } apply(); });
-      stage.addEventListener('pointerdown', (e) => { if (z === 1) return; drag = { x: e.clientX - px, y: e.clientY - py, moved: false }; stage.setPointerCapture(e.pointerId); });
-      stage.addEventListener('pointermove', (e) => { if (!drag) return; px = e.clientX - drag.x; py = e.clientY - drag.y; drag.moved = true; apply(); });
-      stage.addEventListener('pointerup', () => { setTimeout(() => { drag = null; }, 0); });
-      stage.addEventListener('wheel', (e) => { e.preventDefault(); z = Math.min(5, Math.max(1, z * (e.deltaY < 0 ? 1.15 : 0.87))); if (z === 1) px = py = 0; apply(); }, { passive: false });
+      box.innerHTML = `<button class="zb-x" aria-label="Close">×</button>${list.length > 1 ? '<button class="zb-p" aria-label="Previous">‹</button><button class="zb-n" aria-label="Next">›</button>' : ''}<div class="zb-stage"></div><div class="zb-tools"><button data-z="-">−</button><button data-z="0">Fit</button><button data-z="+">+</button></div><p class="zb-tip">Double-tap / scroll / pinch to zoom · drag to move</p>`;
+      const stage = $('.zb-stage', box); let z = 1, px = 0, py = 0;
+      const im = () => $('img, svg', stage);
+      const clamp = () => { const el = im(); if (!el) return; const W = el.offsetWidth * z, H = el.offsetHeight * z, sw = stage.clientWidth, sh = stage.clientHeight;
+        const mx = Math.max(0, (W - sw) / 2), my = Math.max(0, (H - sh) / 2); px = Math.min(mx, Math.max(-mx, px)); py = Math.min(my, Math.max(-my, py)); };
+      const apply = () => { clamp(); const el = im(); if (el) el.style.transform = `translate(${px}px,${py}px) scale(${z})`; box.classList.toggle('zoomed', z > 1); };
+      const zoomAt = (nz, cx, cy) => { nz = Math.min(6, Math.max(1, nz)); const r = stage.getBoundingClientRect(); const ox = cx - (r.left + r.width / 2), oy = cy - (r.top + r.height / 2); px = ox - (ox - px) * nz / z; py = oy - (oy - py) * nz / z; z = nz; if (z === 1) px = py = 0; apply(); };
+      const render = () => { z = 1; px = py = 0; stage.innerHTML = list.length ? `<img src="${list[i]}" alt="" draggable="false">` : main.innerHTML.replace(/<span class="zoom-hint">.*?<\/span>/, '').replace(/<div class="zlens"[^>]*><\/div>/, ''); apply(); };
+      const pts = new Map(); let pinch0 = null, last = null, tapT = 0;
+      stage.addEventListener('pointerdown', (e) => { stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = { x: e.clientX, y: e.clientY, moved: false };
+        if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), z, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; } });
+      stage.addEventListener('pointermove', (e) => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pts.size === 2 && pinch0) { const [a, b] = [...pts.values()]; zoomAt(pinch0.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch0.d, pinch0.cx, pinch0.cy); last.moved = true; return; }
+        if (z > 1 && last) { px += e.clientX - last.x; py += e.clientY - last.y; last.x = e.clientX; last.y = e.clientY; last.moved = true; apply(); } });
+      const end = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = null;
+        if (e.type === 'pointerup' && last && !last.moved && pts.size === 0) { const now = Date.now(); if (now - tapT < 320 || e.pointerType === 'mouse') { zoomAt(z > 1 ? 1 : 2.5, e.clientX, e.clientY); tapT = 0; } else tapT = now; } };
+      stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+      stage.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(z * (e.deltaY < 0 ? 1.2 : 0.83), e.clientX, e.clientY); }, { passive: false });
+      $$('.zb-tools button', box).forEach(b => b.addEventListener('click', () => { const r = stage.getBoundingClientRect(); const c = [r.left + r.width / 2, r.top + r.height / 2]; zoomAt(b.dataset.z === '0' ? 1 : z * (b.dataset.z === '+' ? 1.5 : 0.67), ...c); }));
       const close = () => { box.remove(); document.removeEventListener('keydown', key); document.body.style.overflow = ''; };
       const key = (e) => { if (e.key === 'Escape') close(); if (e.key === 'ArrowRight' && list.length > 1) { i = (i + 1) % list.length; render(); } if (e.key === 'ArrowLeft' && list.length > 1) { i = (i - 1 + list.length) % list.length; render(); } };
       $('.zb-x', box).addEventListener('click', close);
@@ -279,6 +304,7 @@
       $('.zb-n', box) && $('.zb-n', box).addEventListener('click', () => { i = (i + 1) % list.length; render(); });
       document.addEventListener('keydown', key); document.body.style.overflow = 'hidden';
       document.body.appendChild(box); render();
+      const el0 = im(); if (el0 && el0.tagName === 'IMG') el0.addEventListener('load', apply);
     });
   }
 

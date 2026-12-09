@@ -35,7 +35,9 @@ async function base(req) {
     homeSections: J(s.home_sections, DEFAULT_SECTIONS), projects: J(s.project_solutions, []),
     waNum: wa.length === 10 ? '91' + wa : wa,
     canonical: (s.public_url || '') + req.path,
-    img: (p, cls) => p.image_ids && p.image_ids.length ? `<img class="art ${cls || ''}" src="/media/${p.image_ids[0]}" alt="${String(p.name).replace(/"/g, '&quot;')}" loading="lazy">` : art(p.art, cls),
+    img: (p, cls) => { if (!(p.image_ids && p.image_ids.length)) return art(p.art, cls); const i = p.image_ids[0]; const big = cls === 'big';
+      return `<img class="art ${cls || ''}" src="/media/${i}?w=${big ? 960 : 480}" srcset="/media/${i}?w=${big ? 640 : 320} ${big ? 640 : 320}w, /media/${i}?w=${big ? 960 : 480} ${big ? 960 : 480}w, /media/${i}?w=${big ? 1600 : 800} ${big ? 1600 : 800}w" sizes="${big ? '(max-width:900px) 100vw, 600px' : '(max-width:600px) 50vw, 260px'}" data-full="/media/${i}" alt="${String(p.name).replace(/"/g, '&quot;')}" ${big ? '' : 'loading="lazy"'}>`; },
+    mimg: (id, w) => `/media/${id}?w=${w}`,
   };
 }
 const card = `p.id,p.slug,p.name,p.price,p.mrp,p.dealer_price,p.sku,p.art,p.image_ids,p.best_seller,p.stock,c.name cat,c.slug cslug`;

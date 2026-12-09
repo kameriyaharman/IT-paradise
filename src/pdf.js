@@ -30,19 +30,51 @@ async function brandSettings() {
   if (s.logo_id) { const m = await one('SELECT mime, data FROM media WHERE id=$1', [+s.logo_id]).catch(() => null); if (m && /png|jpe?g/.test(m.mime || '')) s._logo = m.data; }
   return s;
 }
+// Header: logo position (Settings → Documents): left (default) · right · center ; logo size adjustable
 function header(doc, s, title, meta) {
-  doc.rect(0, 0, doc.page.width, 104).fill(NAVY);
-  if (s._logo) { doc.roundedRect(40, 22, 52, 52, 10).fill('#fff'); try { doc.image(s._logo, 43, 25, { fit: [46, 46], align: 'center', valign: 'center' }); } catch (e) { } }
-  else { doc.roundedRect(40, 24, 48, 48, 9).fill(BLUE); doc.fillColor('#fff').font(F('Bold')).fontSize(20).text('IT', 40, 35, { width: 48, align: 'center' }); }
-  doc.fillColor('#fff').font(F('Bold')).fontSize(17).text(s.company_name || 'IT PARADISE', 102, 22, { width: 250, lineBreak: false });
-  doc.fillColor('#7CC8F2').font(F('Medium')).fontSize(7).text(s.logo_tagline || 'TECHNOLOGY. INTEGRATED.', 103, 44, { characterSpacing: 1.5 });
+  const pos = s.pdf_logo_pos || 'left'; const L = Math.max(36, Math.min(80, +s.pdf_logo_size || 52));
+  const W = doc.page.width; const H = pos === 'center' ? 112 + L : Math.max(104, L + 44);
+  doc.rect(0, 0, W, H).fill(NAVY);
+  const logoAt = (x, y) => {
+    if (s.pdf_logo_pos === 'none') return;
+    if (s._logo) { doc.roundedRect(x, y, L, L, L * .19).fill('#fff'); try { doc.image(s._logo, x + 3, y + 3, { fit: [L - 6, L - 6], align: 'center', valign: 'center' }); } catch (e) { } }
+    else { doc.roundedRect(x, y, L, L, L * .18).fill(BLUE); doc.fillColor('#fff').font(F('Bold')).fontSize(L * .4).text('IT', x, y + L * .24, { width: L, align: 'center' }); }
+  };
   const addr = [s.address, s.city].filter((v, i, a) => v && a.indexOf(v) === i).join(', ') || 'Bhilwara, Rajasthan';
-  doc.fillColor('#E3ECF8').font(F('Regular')).fontSize(7.8).text(addr, 103, 56, { width: 250 });
-  doc.text([s.phone_sales && ('Ph: ' + s.phone_sales), s.phone_whatsapp && s.phone_whatsapp !== s.phone_sales && ('WA: ' + s.phone_whatsapp), s.email].filter(Boolean).join('  ·  '), 103, doc.y + 1, { width: 250 });
-  doc.text([s.gstin && ('GSTIN: ' + s.gstin), (s.public_url || '').replace(/^https?:\/\//, '')].filter(Boolean).join('  ·  '), 103, doc.y + 1, { width: 250 });
-  doc.fillColor('#fff').font(F('Bold')).fontSize(16).text(title, 360, 24, { width: 195, align: 'right' });
-  doc.font(F('Regular')).fontSize(8.5).fillColor('#C8D6EA');
-  const mm = meta.filter(Boolean); mm.forEach((m, i) => doc.text(m, 360, (mm.length > 4 ? 44 : 48) + i * (mm.length > 4 ? 10.8 : 12), { width: 195, align: 'right' }));
+  const contact = [s.phone_sales && ('Ph: ' + s.phone_sales), s.phone_whatsapp && s.phone_whatsapp !== s.phone_sales && ('WA: ' + s.phone_whatsapp), s.email].filter(Boolean).join('  ·  ');
+  const company = (x, y, w, align) => {
+    doc.fillColor('#fff').font(F('Bold')).fontSize(17).text(s.company_name || 'IT PARADISE', x, y, { width: w, align, lineBreak: false });
+    doc.fillColor('#7CC8F2').font(F('Medium')).fontSize(7).text(s.logo_tagline || 'TECHNOLOGY. INTEGRATED.', x, y + 22, { width: w, align, characterSpacing: 1.5 });
+    doc.fillColor('#E3ECF8').font(F('Regular')).fontSize(7.8).text(addr, x, y + 34, { width: w, align });
+    if (contact) doc.text(contact, x, doc.y + 1, { width: w, align });
+    if (s.gstin) doc.text('GSTIN: ' + s.gstin, x, doc.y + 1, { width: w, align }); // (website address intentionally not printed)
+  };
+  const titleBlock = (x, y, w, align) => {
+    doc.fillColor('#fff').font(F('Bold')).fontSize(16).text(title, x, y, { width: w, align });
+    doc.font(F('Regular')).fontSize(8.5).fillColor('#C8D6EA');
+    const mm = meta.filter(Boolean); mm.forEach((m, i) => doc.text(m, x, y + 24 + i * (mm.length > 4 ? 10.8 : 12), { width: w, align }));
+  };
+  if (pos === 'center') {
+    logoAt((W - L) / 2, 16);
+    company(40, L + 24, W - 80, 'center');
+    doc.rect(0, H - 1, W, 1).fill('#1C3566');
+    const mm = meta.filter(Boolean);
+    doc.fillColor('#fff').font(F('Bold')).fontSize(13);
+    doc.y = H; doc._hy = H + 26;
+    doc.rect(0, H, W, 22).fill('#EEF5FC');
+    doc.fillColor(NAVY).font(F('Bold')).fontSize(10).text(title, 40, H + 6, { width: 150 });
+    doc.font(F('Regular')).fontSize(8.5).fillColor(GREY).text(mm.join('   ·   '), 190, H + 7, { width: W - 230, align: 'right' });
+  } else if (pos === 'right') {
+    titleBlock(40, 24, 200, 'left');
+    logoAt(W - 40 - L, 22);
+    company(W - 40 - L - 12 - 250, 22, 250, 'right');
+    doc._hy = H;
+  } else {
+    logoAt(40, 22);
+    company(40 + L + 10, 22, 250, 'left');
+    titleBlock(360, 24, 195, 'right');
+    doc._hy = H;
+  }
   doc.fillColor(NAVY);
 }
 
@@ -68,8 +100,8 @@ function party(doc, y, label, c) {
   return doc.y;
 }
 
-function itemsTable(doc, y, items, hsnLabel) {
-  const cols = [{ k: '#', w: 24 }, { k: 'Item', w: 225 }, { k: hsnLabel || 'HSN', w: 50 }, { k: 'Qty', w: 36, r: 1 }, { k: 'Rate', w: 70, r: 1 }, { k: 'GST', w: 36, r: 1 }, { k: 'Amount', w: 74, r: 1 }];
+function itemsTable(doc, y, items, hsnLabel, incl) {
+  const cols = [{ k: '#', w: 24 }, { k: 'Item', w: 225 }, { k: hsnLabel || 'HSN', w: 50 }, { k: 'Qty', w: 36, r: 1 }, { k: incl ? 'Rate (incl.)' : 'Rate', w: 70, r: 1 }, { k: 'GST', w: 36, r: 1 }, { k: incl ? 'Amount (incl.)' : 'Amount', w: 74, r: 1 }];
   let x = 40;
   doc.rect(40, y, 515, 22).fill('#EEF5FC');
   doc.font(F('Medium')).fontSize(8).fillColor(NAVY);
@@ -80,7 +112,8 @@ function itemsTable(doc, y, items, hsnLabel) {
     const h = Math.max(18, doc.heightOfString(it.description || '', { width: 217 }) + 8);
     if (y + h > 740) { doc.addPage(); y = 50; }
     x = 40;
-    const vals = [i + 1, it.description, it.hsn || '', +it.qty, inr(it.rate), (+it.gst_rate || 0) + '%', inr(it.amount)];
+    const g = 1 + (+it.gst_rate || 0) / 100;
+    const vals = [i + 1, it.description, it.hsn || '', +it.qty, inr(incl ? Math.round(it.rate * g * 100) / 100 : it.rate), (+it.gst_rate || 0) + '%', inr(incl ? Math.round(it.amount * g * 100) / 100 : it.amount)];
     cols.forEach((c, j) => { doc.fillColor(j === 1 ? NAVY : GREY).text(String(vals[j]), x + 4, y + 3, { width: c.w - 8, align: c.r ? 'right' : 'left' }); x += c.w; });
     y += h;
     doc.moveTo(40, y).lineTo(555, y).strokeColor(LINE).lineWidth(0.5).stroke();
@@ -88,17 +121,17 @@ function itemsTable(doc, y, items, hsnLabel) {
   return y + 8;
 }
 
-function totals(doc, y, t, interstate, nonGst) {
+function totals(doc, y, t, interstate, nonGst, incl) {
   const row = (label, val, bold) => {
     doc.font(F(bold ? 'Bold' : 'Regular')).fontSize(bold ? 11 : 9).fillColor(bold ? NAVY : GREY).text(label, 360, y, { width: 110 });
     doc.text(val, 470, y, { width: 85, align: 'right' }); y += bold ? 20 : 15;
   };
-  row('Sub total', inr(t.subtotal));
+  row(incl ? 'Taxable value' : 'Sub total', inr(t.subtotal));
   if (+t.discount) row('Discount', '- ' + inr(t.discount));
   if (nonGst) { } else if (interstate) row('IGST', inr(t.gst));
   else { row('CGST', inr(t.gst / 2)); row('SGST', inr(t.gst / 2)); }
   doc.rect(360, y - 2, 195, 26).fill(NAVY);
-  doc.font(F('Bold')).fontSize(11).fillColor('#fff').text('Grand total', 368, y + 5); doc.text(inr(t.total), 470, y + 5, { width: 78, align: 'right' });
+  doc.font(F('Bold')).fontSize(11).fillColor('#fff').text(incl ? 'Total (incl. GST)' : 'Grand total', 368, y + 5); doc.text(inr(t.total), 470, y + 5, { width: 78, align: 'right' });
   y += 34;
   doc.font(F('Regular')).fontSize(8).fillColor(GREY).text(`Amount in words: Rupees ${words(t.total)} Only`, 40, y, { width: 515 });
   return y + 18;
@@ -136,16 +169,17 @@ async function quotationPdf(res, id) {
   const interstate = P.gstin && s.gstin && P.gstin.slice(0, 2) !== s.gstin.slice(0, 2);
   stream(res, `${qt.number}.pdf`, (doc) => {
     header(doc, s, 'QUOTATION', [qt.number + (qt.version > 1 ? ` (v${qt.version})` : ''), 'Date: ' + d.toLocaleDateString('en-IN'), 'Valid till: ' + valid.toLocaleDateString('en-IN'), qt.reference && ('Ref: ' + qt.reference)]);
-    let py = party(doc, 120, 'QUOTATION FOR', P);
-    doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text('YOUR CONTACT', 380, 120, { width: 175, align: 'right', characterSpacing: 1 });
-    doc.font(F('Bold')).fontSize(10).fillColor(NAVY).text(u ? u.name : (s.company_name || 'IT PARADISE'), 380, 132, { width: 175, align: 'right' });
-    doc.font(F('Regular')).fontSize(8.5).fillColor(GREY).text([u && u.phone, s.phone_sales, s.email].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n'), 380, 147, { width: 175, align: 'right' });
+    const hy = doc._hy; let py = party(doc, hy + 16, 'QUOTATION FOR', P);
+    doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text('YOUR CONTACT', 380, hy + 16, { width: 175, align: 'right', characterSpacing: 1 });
+    doc.font(F('Bold')).fontSize(10).fillColor(NAVY).text(u ? u.name : (s.company_name || 'IT PARADISE'), 380, hy + 28, { width: 175, align: 'right' });
+    doc.font(F('Regular')).fontSize(8.5).fillColor(GREY).text([u && u.phone, s.phone_sales, s.email].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n'), 380, hy + 43, { width: 175, align: 'right' });
     py = Math.max(py, doc.y) + 8;
     if (qt.subject) { doc.font(F('Medium')).fontSize(9).fillColor(NAVY).text('Subject: ' + qt.subject, 40, py, { width: 515 }); py = doc.y + 6; }
-    let y = itemsTable(doc, Math.max(py, 205), items, qt.supply_type === 'service' ? 'SAC' : 'HSN');
-    y = totals(doc, y, qt, interstate, qt.doc_type === 'bill_of_supply');
+    const incl = qt.price_mode === 'inclusive';
+    let y = itemsTable(doc, Math.max(py, hy + 101), items, qt.supply_type === 'service' ? 'SAC' : 'HSN', incl);
+    y = totals(doc, y, qt, interstate, qt.doc_type === 'bill_of_supply', incl);
     doc.y = y;
-    const terms = (qt.terms || s.quote_terms || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
+    const terms = [qt.doc_type === 'bill_of_supply' ? '' : (incl ? 'All prices are INCLUSIVE of GST.' : 'Prices are EXCLUSIVE of GST; GST is charged extra as shown.'), ...(qt.terms || s.quote_terms || '').split(/\n+/).map(x => x.trim())].filter(Boolean);
     footer(doc, s, [`Payment: ${qt.payment_terms}`, `Warranty: ${qt.warranty}`, `Validity: ${qt.validity_days} days`, (qt.delivery_terms || s.delivery_terms) && `Delivery: ${qt.delivery_terms || s.delivery_terms}`, qt.notes && `Note: ${qt.notes}`].filter(Boolean), terms);
   });
 }
@@ -163,8 +197,8 @@ async function invoicePdf(res, id) {
   const title = bos ? 'BILL OF SUPPLY' : 'TAX INVOICE';
   stream(res, `${inv.number}.pdf`, (doc) => {
     header(doc, s, title, [inv.number, 'Date: ' + new Date(inv.date).toLocaleDateString('en-IN'), 'Order: ' + (order ? order.number : '-'), (inv.supply_type === 'service' ? 'Supply of services' : 'Supply of goods'), inv.reference && ('Ref: ' + inv.reference)]);
-    let py = party(doc, 120, 'BILL TO', P);
-    let y = itemsTable(doc, Math.max(py + 10, 205), items, inv.supply_type === 'service' ? 'SAC' : 'HSN');
+    let py = party(doc, doc._hy + 16, 'BILL TO', P);
+    let y = itemsTable(doc, Math.max(py + 10, doc._hy + 101), items, inv.supply_type === 'service' ? 'SAC' : 'HSN');
     y = totals(doc, y, { subtotal: order ? order.subtotal : inv.subtotal, discount: order ? order.discount : 0, gst: inv.gst, total: inv.total }, interstate, bos);
     if (bos) { doc.font(F('Regular')).fontSize(7.5).fillColor(GREY).text('Non-GST bill of supply — tax not charged.', 40, y - 6); y += 8; }
     doc.font(F('Medium')).fontSize(9).fillColor(NAVY).text(`Paid: ${inr(inv.paid)}    Balance: ${inr(inv.total - inv.paid)}`, 40, y);
@@ -184,7 +218,7 @@ async function receiptPdf(res, id) {
   const inv = p.invoice_id ? await one('SELECT number,total,paid FROM invoices WHERE id=$1', [p.invoice_id]) : null;
   stream(res, `receipt-${p.id}.pdf`, (doc) => {
     header(doc, s, 'PAYMENT RECEIPT', [p.number || ('RCPT-' + p.id), 'Date: ' + new Date(p.date).toLocaleDateString('en-IN')]);
-    party(doc, 120, 'RECEIVED FROM', c);
+    party(doc, doc._hy + 16, 'RECEIVED FROM', c);
     doc.font(F('Bold')).fontSize(26).fillColor(NAVY).text(inr(p.amount), 40, 220);
     doc.font(F('Regular')).fontSize(9).fillColor(GREY).text(`Rupees ${words(p.amount)} Only`, 40, 256);
     doc.text(`Mode: ${p.mode}${p.reference ? ' · Ref: ' + p.reference : ''}`, 40, 272);
@@ -201,7 +235,7 @@ async function poPdf(res, id) {
   const items = await q('SELECT i.*, p.name AS description, p.hsn FROM purchase_order_items i JOIN products p ON p.id=i.product_id WHERE po_id=$1', [id]);
   stream(res, `${po.number}.pdf`, (doc) => {
     header(doc, s, 'PURCHASE ORDER', [po.number, 'Date: ' + new Date(po.created_at).toLocaleDateString('en-IN')]);
-    party(doc, 120, 'SUPPLIER', sup);
+    party(doc, doc._hy + 16, 'SUPPLIER', sup);
     const y = itemsTable(doc, 210, items.map(i => ({ ...i, gst_rate: 18, amount: i.qty * i.rate })));
     doc.font(F('Bold')).fontSize(11).fillColor(NAVY).text('Total (excl. GST): ' + inr(po.total), 300, y + 6, { width: 255, align: 'right' });
     doc.y = y + 40; footer(doc, s, [po.notes || 'Please deliver at the earliest.']);
@@ -223,12 +257,12 @@ async function jobPdf(res, id) {
   const label = { open: 'Open', assigned: 'Assigned', on_the_way: 'On the way', in_progress: 'In progress', completed: 'Completed', closed: 'Closed', received: 'Received', diagnosing: 'Diagnosing', awaiting_approval: 'Awaiting approval', repairing: 'Repairing', ready: 'Ready for pickup', delivered: 'Delivered', cancelled: 'Cancelled' };
   stream(res, `${j.number}.pdf`, (doc) => {
     header(doc, s, title, [j.number, 'Date: ' + new Date(j.created_at).toLocaleDateString('en-IN'), 'Status: ' + (label[j.status] || j.status)]);
-    const pyEnd = party(doc, 120, 'CUSTOMER', { ...P, address: j.address || P.address, phone: P.phone || j.phone });
+    const hy = doc._hy; const pyEnd = party(doc, hy + 16, 'CUSTOMER', { ...P, address: j.address || P.address, phone: P.phone || j.phone });
     const kv = (k, v, x, y) => { doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text(k.toUpperCase(), x, y, { characterSpacing: .6 }); doc.font(F('Regular')).fontSize(9).fillColor(NAVY).text(v || '—', x, y + 10, { width: 170 }); };
-    kv('Technician', j.tech, 380, 116); kv('Priority / coverage', `${j.priority || 'normal'} · ${j.coverage || 'paid'}`, 380, 146);
+    kv('Technician', j.tech, 380, hy + 12); kv('Priority / coverage', `${j.priority || 'normal'} · ${j.coverage || 'paid'}`, 380, hy + 42);
     const hm = (m) => m == null ? '' : (m >= 60 ? Math.floor(m / 60) + ' h ' : '') + (m % 60) + ' min';
-    if (j.work_started_at) kv('Time on job', (j.work_minutes != null ? hm(j.work_minutes) : 'In progress') + ` · started ${new Date(j.work_started_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`, 380, 176);
-    let y = Math.max(214, pyEnd + 12);
+    if (j.work_started_at) kv('Time on job', (j.work_minutes != null ? hm(j.work_minutes) : 'In progress') + ` · started ${new Date(j.work_started_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`, 380, hy + 72);
+    let y = Math.max(hy + 110, pyEnd + 12);
     doc.roundedRect(40, y, 515, carry ? 92 : 50, 8).fill('#F4F7FB'); doc.fillColor(NAVY);
     if (carry) {
       kv('Device', [dev.type, dev.brand, dev.model].filter(Boolean).join(' · '), 52, y + 10); kv('Serial no.', dev.serial, 230, y + 10); kv('Estimate', +j.estimate ? inr(j.estimate) : '—', 410, y + 10);

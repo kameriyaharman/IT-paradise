@@ -33,21 +33,16 @@ r.use(authenticate);
 r.get('/auth/file-token', (req, res) => res.json({ t: require('jsonwebtoken').sign({ id: req.user.id, file: true }, require('../auth').SECRET, { expiresIn: 300 }) }));
 r.get('/me', h(async (req, res) => {
   const att = await one('SELECT * FROM attendance WHERE user_id=$1 AND day=CURRENT_DATE', [req.user.id]);
-  const s = await getSettings();
-  res.json({ user: req.user, attendance: att, company: s.company_name || 'IT PARADISE', wa_ready: !!(s.wa_token && s.wa_phone_id) });
+  const s = await getSettings(); const pv = +s.policy_version || 0;
+  const policy_pending = pv && req.user.role !== 'owner' && s.employee_policy ? !(await one('SELECT 1 FROM policy_acceptances WHERE user_id=$1 AND version=$2', [req.user.id, pv])) : false;
+  res.json({ user: req.user, attendance: att, policy_pending, company: s.company_name || 'IT PARADISE', wa_ready: !!(s.wa_token && s.wa_phone_id) });
 }));
 r.post('/me/password', h(async (req, res) => {
   if (String(req.body.password || '').length < 6) return res.status(400).json({ error: 'Min 6 characters' });
   await q('UPDATE users SET password_hash=$2 WHERE id=$1', [req.user.id, await hash(req.body.password)]);
   res.json({ ok: true });
 }));
-r.post('/attendance/:act', h(async (req, res) => {
-  const loc = req.body.location || null;
-  if (req.params.act === 'in') await q(`INSERT INTO attendance(user_id,day,check_in,location) VALUES($1,CURRENT_DATE,now(),$2) ON CONFLICT(user_id,day) DO NOTHING`, [req.user.id, loc]);
-  else await q(`UPDATE attendance SET check_out=now(), out_location=$2 WHERE user_id=$1 AND day=CURRENT_DATE`, [req.user.id, loc]);
-  if (loc && /^-?[\d.]+,-?[\d.]+$/.test(loc)) { const [la, ln] = loc.split(',').map(Number); await q('INSERT INTO locations(user_id,lat,lng,kind) VALUES($1,$2,$3,$4)', [req.user.id, la, ln, req.params.act === 'in' ? 'check_in' : 'check_out']); }
-  res.json(await one('SELECT * FROM attendance WHERE user_id=$1 AND day=CURRENT_DATE', [req.user.id]));
-}));
+r.post('/attendance/:act', (req, res) => res.status(410).json({ error: 'Please refresh the app — attendance now uses office location check' }));
 // Live location pings from the staff app (while checked in)
 r.post('/location', h(async (req, res) => {
   const s = await getSettings();
@@ -72,8 +67,8 @@ r.get('/team/locations/:uid', OWNER, h(async (req, res) => {
 r.get('/attendance', OWNER, h(async (req, res) => {
   const from = req.query.from || new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10), to = req.query.to || new Date().toISOString().slice(0, 10);
   const rows = await q(`SELECT a.*, u.name, u.role, round((extract(epoch FROM (coalesce(a.check_out, CASE WHEN a.day=CURRENT_DATE THEN now() END) - a.check_in))/3600)::numeric,1)::float hours
-    FROM attendance a JOIN users u ON u.id=a.user_id WHERE a.day BETWEEN $1 AND $2 ${req.query.user ? 'AND a.user_id=' + +req.query.user : ''} ORDER BY a.day DESC, u.name`, [from, to]);
-  if (req.query.format === 'csv') { res.setHeader('Content-Type', 'text/csv'); res.setHeader('Content-Disposition', `attachment; filename="attendance-${from}-to-${to}.csv"`); return res.send('\uFEFF' + toCsv(rows.map(r => ({ date: r.day, name: r.name, role: r.role, check_in: r.check_in, check_out: r.check_out, hours: r.hours, in_location: r.location, out_location: r.out_location })))); }
+    , o.name office FROM attendance a JOIN users u ON u.id=a.user_id LEFT JOIN office_locations o ON o.id=a.office_id WHERE a.day BETWEEN $1 AND $2 ${req.query.user ? 'AND a.user_id=' + +req.query.user : ''} ORDER BY a.day DESC, u.name`, [from, to]);
+  if (req.query.format === 'csv') { res.setHeader('Content-Type', 'text/csv'); res.setHeader('Content-Disposition', `attachment; filename="attendance-${from}-to-${to}.csv"`); return res.send('\uFEFF' + toCsv(rows.map(r => ({ date: r.day, name: r.name, role: r.role, check_in: r.check_in, check_out: r.check_out, hours: r.hours, status: r.status, mode: r.mode, office: r.office, distance_m: r.distance_m, note: r.note, in_location: r.location, out_location: r.out_location })))); }
   res.json(rows);
 }));
 r.get('/customers/:id/sites', OS, h(async (req, res) => res.json(await q('SELECT * FROM customer_sites WHERE customer_id=$1 ORDER BY id', [req.params.id]))));
@@ -286,7 +281,7 @@ r.get('/customers/lookup', OS, h(async (req, res) => {
   const s = `%${(req.query.q || '').trim()}%`;
   const rows = await q(`SELECT c.id,c.name,c.company,c.contact_person,c.phone,c.email,c.city,c.state,c.address,c.gstin,
     (SELECT json_agg(json_build_object('id',x.id,'name',x.name,'city',x.city,'address',x.address,'contact',x.contact,'phone',x.phone,'gstin',x.gstin) ORDER BY x.id) FROM customer_sites x WHERE x.customer_id=c.id) sites
-    FROM customers c WHERE c.company ILIKE $1 OR c.name ILIKE $1 OR c.phone ILIKE $1 OR c.contact_person ILIKE $1 OR c.gstin ILIKE $1 ORDER BY (c.company ILIKE $2) DESC, coalesce(c.company,c.name) LIMIT 20`, [s, (req.query.q || '').trim() + '%']);
+    FROM customers c WHERE coalesce(c.is_master,true) AND (c.company ILIKE $1 OR c.name ILIKE $1 OR c.phone ILIKE $1 OR c.contact_person ILIKE $1 OR c.gstin ILIKE $1) ORDER BY (c.company ILIKE $2) DESC, coalesce(c.company,c.name) LIMIT 20`, [s, (req.query.q || '').trim() + '%']);
   res.json(rows);
 }));
 r.post('/customers', OS, h(async (req, res) => {
@@ -333,9 +328,25 @@ r.get('/products', h(async (req, res) => {
 
 // ---------- Quotations ----------
 r.get('/quote-defaults', OS, h(async (req, res) => { const st = await getSettings(); res.json({ terms: st.quote_terms || '', delivery_terms: st.delivery_terms || '' }); }));
-r.get('/quote-templates', OS, h(async (req, res) => res.json(await q('SELECT * FROM quote_templates ORDER BY name'))));
-r.post('/quote-templates', OWNER, h(async (req, res) => res.json(await one('INSERT INTO quote_templates(name,items) VALUES($1,$2) RETURNING *', [req.body.name, JSON.stringify(req.body.items || [])]))));
-r.delete('/quote-templates/:id', OWNER, h(async (req, res) => { await q('DELETE FROM quote_templates WHERE id=$1', [req.params.id]); res.json({ ok: true }); }));
+r.get('/quote-templates', OS, h(async (req, res) => res.json(await q('SELECT t.*, u.name created_by_name FROM quote_templates t LEFT JOIN users u ON u.id=t.created_by ORDER BY t.name'))));
+const tplItems = async (items) => { const out = []; for (const i of (items || []).filter(x => x.description || x.product_id)) { let sku = i.sku; if (i.product_id && !sku) { const p = await one('SELECT sku FROM products WHERE id=$1', [i.product_id]); sku = p && p.sku; } out.push({ product_id: i.product_id || null, sku: sku || null, description: i.description, qty: +i.qty || 1, rate: i.rate === '' || i.rate == null ? null : +i.rate, gst_rate: i.gst_rate == null ? 18 : +i.gst_rate }); } return out; };
+r.post('/quote-templates', OS, h(async (req, res) => { const d = req.body; if (!d.name) return res.status(400).json({ error: 'Template name required' });
+  res.json(await one('INSERT INTO quote_templates(name,items,terms,description,created_by) VALUES($1,$2,$3,$4,$5) RETURNING *', [d.name, JSON.stringify(await tplItems(d.items)), d.terms || null, d.description || null, req.user.id])); }));
+r.put('/quote-templates/:id', OS, h(async (req, res) => { const d = req.body;
+  const t = await one('SELECT * FROM quote_templates WHERE id=$1', [req.params.id]); if (!t) return res.status(404).json({ error: 'Not found' });
+  if (req.user.role !== 'owner' && t.created_by !== req.user.id) return res.status(403).json({ error: 'Only the owner or the creator can edit this template' });
+  res.json(await one('UPDATE quote_templates SET name=coalesce($2,name), items=coalesce($3,items), terms=$4, description=$5, updated_at=now() WHERE id=$1 RETURNING *', [t.id, d.name || null, d.items ? JSON.stringify(await tplItems(d.items)) : null, d.terms || null, d.description || null])); }));
+r.delete('/quote-templates/:id', OS, h(async (req, res) => { const t = await one('SELECT created_by FROM quote_templates WHERE id=$1', [req.params.id]);
+  if (t && req.user.role !== 'owner' && t.created_by !== req.user.id) return res.status(403).json({ error: 'Only the owner or the creator can delete this template' });
+  await q('DELETE FROM quote_templates WHERE id=$1', [req.params.id]); res.json({ ok: true }); }));
+// Saved custom lines (auto-saved from quotations) + product suggestions for the line description box
+r.get('/quote-lines', OS, h(async (req, res) => {
+  const term = String(req.query.q || '').trim(); if (term.length < 1) return res.json([]);
+  const lines = await q(`SELECT 'line' kind, id, description, rate, gst_rate, hsn, uses FROM quote_lines WHERE description ILIKE $1 ORDER BY (description ILIKE $2) DESC, uses DESC, last_used DESC LIMIT 8`, ['%' + term + '%', term + '%']);
+  const prods = await q(`SELECT 'product' kind, id product_id, name description, price rate, gst_rate, hsn, sku, stock, reserved FROM products WHERE (name ILIKE $1 OR sku ILIKE $1 OR model ILIKE $1) ORDER BY (name ILIKE $2) DESC, name LIMIT 6`, ['%' + term + '%', term + '%']);
+  res.json([...lines, ...prods]);
+}));
+r.delete('/quote-lines/:id', OS, h(async (req, res) => { await q('DELETE FROM quote_lines WHERE id=$1', [req.params.id]); res.json({ ok: true }); }));
 
 r.get('/quotations', OS, h(async (req, res) => {
   const own = req.user.role === 'sales' ? `WHERE qt.user_id=${req.user.id}` : '';
@@ -355,18 +366,24 @@ r.get('/quotations/:id', OS, h(async (req, res) => {
   if (req.user.role !== 'owner') items.forEach(i => delete i.buy_rate);
   res.json({ quotation: req.user.role === 'owner' ? qt : { ...qt, margin: undefined }, items, customer: c, public_url: `${await W.baseUrl()}/q/${qt.token}` });
 }));
+// Party typed in the quotation blocks: saved as a party master, or as a one-time party (hidden from master search)
+async function ensureParty(b) {
+  if (b.customer_id || !b.customer) return;
+  const c = b.customer; if (!c.company && !c.name) throw Object.assign(new Error('Enter the party name'), { status: 400 });
+  const master = !c.one_time;
+  if (master && c.phone) { const ex = await one(`SELECT id FROM customers WHERE right(regexp_replace(coalesce(phone,''),'\\D','','g'),10)=right($1,10) AND lower(coalesce(company,name))=lower($2) LIMIT 1`, [normPhone(c.phone) || '', c.company || c.name]); if (ex) { b.customer_id = ex.id; return; } }
+  b.customer_id = (await one(`INSERT INTO customers(name,company,phone,email,city,state,gstin,contact_person,address,pincode,type,is_master) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+    [c.contact_person || c.name || c.company, c.company || c.name, normPhone(c.phone) || null, c.email || null, c.city || null, c.state || null, (c.gstin || '').toUpperCase() || null, c.contact_person || null, c.address || null, c.pincode || null, master ? 'business' : 'one_time', master])).id;
+}
 r.post('/quotations', OS, h(async (req, res) => {
   if (req.body.lead_id) await getLeadChecked(req, req.body.lead_id);
-  if (!req.body.customer_id && !req.body.lead_id) {
-    if (!req.body.customer || !req.body.customer.name) return res.status(400).json({ error: 'Select a lead or customer' });
-    const c = req.body.customer;
-    req.body.customer_id = (await one('INSERT INTO customers(name,company,phone,email,city,gstin,contact_person,address) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [c.name, c.company, normPhone(c.phone), c.email, c.city, c.gstin, c.contact_person || null, c.address || null])).id;
-  }
+  await ensureParty(req.body);
+  if (!req.body.customer_id && !req.body.lead_id) return res.status(400).json({ error: 'Select a party master or enter party details' });
   const qt = await W.saveQuotation(req.body, req.user);
   await audit(req, 'create', 'quotation', qt.id);
   res.json(qt);
 }));
-r.put('/quotations/:id', OS, h(async (req, res) => { await quoteChecked(req, req.params.id); res.json(await W.saveQuotation({ ...req.body, id: +req.params.id }, req.user)); }));
+r.put('/quotations/:id', OS, h(async (req, res) => { await quoteChecked(req, req.params.id); await ensureParty(req.body); res.json(await W.saveQuotation({ ...req.body, id: +req.params.id }, req.user)); }));
 r.post('/quotations/:id/approve', OWNER, h(async (req, res) => {
   const qt = await one(`UPDATE quotations SET status='approved', approved_by=$2 WHERE id=$1 AND status='pending_approval' RETURNING *`, [req.params.id, req.user.id]);
   if (qt) require('../notify').notifyUser(qt.user_id, `Quotation ${qt.number} approved`, 'You can now send it to the customer', `/crm#/quotations/${qt.id}`);
@@ -412,6 +429,8 @@ r.get('/orders/:id', h(async (req, res) => {
   res.json({ order: o, items, invoices, payments, jobs, serials, pay_link: await W.payLink(o.id) });
 }));
 r.post('/orders', OS, h(async (req, res) => { // direct order (walk-in counter sale) = quick quote + convert
+  await ensureParty(req.body);
+  if (!req.body.customer_id) return res.status(400).json({ error: 'Select a party master or enter party details' });
   const qt = await W.saveQuotation({ ...req.body, payment_terms: req.body.payment_terms || '100% advance' }, req.user);
   if (qt.status === 'pending_approval') return res.json({ quotation: qt, pending: true });
   res.json(await W.convertToOrder(qt.id, req.user));

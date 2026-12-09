@@ -149,10 +149,10 @@ export const Kpi = ({ l, v, sub, tone, onClick }) => html`<div class=${'kpi' + (
 
 // Product picker with live stock
 export function ProductPicker({ onPick, ph }) {
-  const [q, setQ] = useState(''); const [list, setList] = useState([]); const [open, setOpen] = useState(false);
-  useEffect(() => { const t = setTimeout(() => api('products?q=' + encodeURIComponent(q)).then(setList).catch(() => { }), 200); return () => clearTimeout(t); }, [q]);
+  const [q, setQ] = useState(''); const [list, setList] = useState([]); const [open, setOpen] = useState(false); const [saved, setSaved] = useState([]);
+  useEffect(() => { const t = setTimeout(() => { api('products?q=' + encodeURIComponent(q)).then(setList).catch(() => { }); if (q.trim().length >= 2) api('quote-lines?q=' + encodeURIComponent(q)).then(r => setSaved(r.filter(x => x.kind === 'line'))).catch(() => setSaved([])); else setSaved([]); }, 200); return () => clearTimeout(t); }, [q]);
   return html`<div class="picker"><div class="srch"><${Ic} n="plus" s=${16}/><input placeholder=${ph || 'Add product…'} value=${q} onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 200)} onInput=${(e) => setQ(e.target.value)}/></div>
-    ${open && html`<div class="pick-list">${list.slice(0, 12).map(p => html`<button onMouseDown=${() => { onPick(p); setQ(''); }}><span>${p.name}<small>${p.sku || ''}</small></span><span class="r"><b>${+p.price ? inr(p.price) : '—'}</b><small class=${p.stock - p.reserved > 0 ? 't-green' : 't-red'}>Stock ${p.stock - p.reserved}</small></span></button>`)}
+    ${open && html`<div class="pick-list">${saved.map(l => html`<button onMouseDown=${() => { onPick({ saved: true, description: l.description, rate: +l.rate, gst_rate: +l.gst_rate }); setQ(''); }}><span>↺ ${l.description}<small>Saved line · used ${l.uses}×</small></span><span class="r"><b>${+l.rate ? inr(l.rate) : '—'}</b></span></button>`)}${list.slice(0, 12).map(p => html`<button onMouseDown=${() => { onPick(p); setQ(''); }}><span>${p.name}<small>${p.sku || ''}</small></span><span class="r"><b>${+p.price ? inr(p.price) : '—'}</b><small class=${p.stock - p.reserved > 0 ? 't-green' : 't-red'}>Stock ${p.stock - p.reserved}</small></span></button>`)}
       <button onMouseDown=${() => { onPick({ custom: true, name: q }); setQ(''); }}><span>+ Custom line: “${q || 'service / item'}”</span></button></div>`}</div>`;
 }
 
@@ -248,4 +248,23 @@ export function CustomerPicker({ value, onChange, disabled, label = 'Company / p
       <button onMouseDown=${() => { setNw(true); setOpen(false); }}><span class="t-blue">+ Create new company master${q ? ' “' + q + '”' : ''}</span></button></div>`}</div>
     <${Btn} kind="ghost" icon="plus" onClick=${() => setNw(true)}>New master</${Btn}>
     ${nw && html`<${PartyForm} init=${{ company: q }} onClose=${() => setNw(false)} onSaved=${(c) => { setNw(false); pick(c); }}/>`}</div>`;
+}
+
+// Line description with suggestions: saved custom lines (auto-saved from earlier quotations) + catalogue products
+export function LineInput({ value, onInput, onPick, disabled }) {
+  const [list, setList] = useState([]); const [open, setOpen] = useState(false); const [typed, setTyped] = useState(false);
+  useEffect(() => { if (!typed) return; const v = String(value || '').trim(); if (v.length < 2) { setList([]); return; } const t = setTimeout(() => api('quote-lines?q=' + encodeURIComponent(v)).then(setList).catch(() => { }), 220); return () => clearTimeout(t); }, [value, typed]);
+  return html`<div class="picker linein"><input value=${value} disabled=${disabled} onInput=${(e) => { setTyped(true); setOpen(true); onInput(e.target.value); }} onFocus=${() => setOpen(true)} onBlur=${() => setTimeout(() => setOpen(false), 200)}/>
+    ${open && list.length > 0 && html`<div class="pick-list">${list.map(x => html`<button onMouseDown=${() => { onPick(x); setOpen(false); setTyped(false); }}><span>${x.kind === 'line' ? '↺ ' : ''}${x.description}<small>${x.kind === 'line' ? 'Saved line · used ' + x.uses + '×' : 'Product' + (x.sku ? ' · ' + x.sku : '')}</small></span><span class="r"><b>${+x.rate ? inr(x.rate) : '—'}</b></span></button>`)}</div>`}</div>`;
+}
+
+// Employee policy: staff must read & accept the current version (shown once per new version)
+export function PolicyGate({ onDone }) {
+  const [p, setP] = useState(null); const [ok, setOk] = useState(false);
+  useEffect(() => { api('/api/hr/policy').then(x => { if (x.accepted || !x.text) onDone(); else setP(x); }).catch(() => onDone()); }, []);
+  if (!p) return null;
+  return html`<div class="modal policy-bg"><div class="mbox wide policy"><div class="mhead"><h3>Employee policy · v${p.version}</h3></div>
+    <div class="mbody policy-text">${p.text.split('\n').map(l => html`<p>${l}</p>`)}</div>
+    <div class="mfoot"><label class="chk"><input type="checkbox" checked=${ok} onChange=${(e) => setOk(e.target.checked)}/> I have read and accept the employee policy</label>
+      <${Btn} disabled=${!ok} onClick=${async () => { await run(() => api('/api/hr/policy/accept', { body: {} }), 'Policy accepted'); if (auth.me) auth.me.policy_pending = false; onDone(); }}>Accept</${Btn}></div></div></div>`;
 }

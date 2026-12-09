@@ -223,34 +223,102 @@ function CompleteJob({ j, onClose, onDone }) {
 
 // ================= Team, targets & tasks =================
 export function Team() {
-  const [tab, setTab] = useState('members');
-  return html`<div><div class="ph"><h1>Team, attendance & location</h1><${Tabs} tabs=${[['members', 'Members & targets'], ['attendance', 'Attendance'], ['location', 'Live location']]} cur=${tab} onChange=${setTab}/></div>
-    ${tab === 'members' ? html`<${Members}/>` : tab === 'attendance' ? html`<${Attendance}/>` : html`<${LiveLocation}/>`}</div>`;
+  const [tab, setTab] = useState((location.hash.match(/tab=(\w+)/) || [])[1] || 'members');
+  const pend = useApi('/api/hr/attendance/pending'); const lv = useApi('/api/hr/leaves?status=pending');
+  const cnt = (n) => n ? ` (${n})` : '';
+  return html`<div><div class="ph"><h1>Team & HR</h1><${Tabs} tabs=${[['members', 'Members & targets'], ['attendance', 'Attendance' + cnt((pend.data || []).length)], ['leaves', 'Leave' + cnt((lv.data || []).length)], ['offices', 'Office locations'], ['policy', 'Employee policy'], ['location', 'Live location']]} cur=${tab} onChange=${setTab}/></div>
+    ${tab === 'members' ? html`<${Members}/>` : tab === 'attendance' ? html`<${Attendance} onChange=${pend.reload}/>` : tab === 'leaves' ? html`<${LeaveAdmin} onChange=${lv.reload}/>` : tab === 'offices' ? html`<${Offices}/>` : tab === 'policy' ? html`<${PolicyAdmin}/>` : html`<${LiveLocation}/>`}</div>`;
 }
 function Members() {
-  const q = useApi('team'); const [ed, setEd] = useState(null); const [task, setTask] = useState(false); const [log, setLog] = useState(false);
+  const q = useApi('team'); const [ed, setEd] = useState(null); const [prof, setProf] = useState(null); const [task, setTask] = useState(false); const [log, setLog] = useState(false);
   return html`<div><div class="row gap between"><span></span><div class="row gap"><${Btn} kind="ghost" onClick=${() => setLog(true)}>Activity log</${Btn}><${Btn} kind="ghost" icon="plus" onClick=${() => setEd({ role: 'sales' })}>Add member</${Btn}><${Btn} icon="plus" onClick=${() => setTask(true)}>Assign task</${Btn}></div></div>
   <${Load} q=${q}>${(d) => html`<div class="g2c wide-l mt"><div class="card"><table class="tbl"><thead><tr><th>Member</th><th>Role</th><th>Today</th><th>Leads</th><th>Won</th><th>Target</th><th>Achieved</th><th></th></tr></thead><tbody>
     ${d.rows.map(u => { const ach = u.role === 'sales' ? (u.target ? Math.round(u.sales / u.target * 100) : 0) : (u.target ? Math.round(u.jobs_done / u.target * 100) : 0);
-      return html`<tr class=${u.active ? '' : 'dim'}><td><div class="trow"><span class="av">${initials(u.name)}</span><div><b>${u.name}</b>${u.overdue > 0 && html`<small class="t-red">${u.overdue} overdue follow-ups</small>`}</div></div></td><td>${u.role === 'sales' ? 'Sales' : 'Technician'}${u.categories && html`<small>${u.categories.split(',').map(c => CATS[c] || c).join(', ')}</small>`}</td>
+      return html`<tr class=${u.active ? '' : 'dim'}><td><div class="trow click" onClick=${() => setProf(u.id)}><span class="av">${initials(u.name)}</span><div><b class="t-blue">${u.name}</b>${u.overdue > 0 && html`<small class="t-red">${u.overdue} overdue follow-ups</small>`}</div></div></td><td>${u.role === 'sales' ? 'Sales' : 'Technician'}${u.categories && html`<small>${u.categories.split(',').map(c => CATS[c] || c).join(', ')}</small>`}</td>
       <td>${u.on_site ? html`<span class="t-blue">Site · ${u.on_site}</span>` : u.check_in ? html`<span class="t-green">In ${tm(u.check_in)}${u.check_out ? ' · Out ' + tm(u.check_out) : ''}</span>` : html`<span class="muted">Not checked in</span>`}</td>
       <td>${u.role === 'sales' ? u.leads : '—'}</td><td>${u.role === 'sales' ? u.won : '—'}</td><td>${u.role === 'sales' ? inr(u.target, 1) : u.target + ' jobs'}</td>
       <td><div class="prog"><i style=${{ width: Math.min(100, ach) + '%' }}></i></div><small>${ach}% ${u.role === 'sales' ? '· ' + inr(u.sales, 1) : '· ' + u.jobs_done + ' jobs'}</small></td><td><button class="icbtn" onClick=${() => setEd(u)}><${Ic} n="edit" s=${15}/></button></td></tr>`; })}</tbody></table></div>
     <div class="card pad"><h3>Tasks today</h3>${d.tasks.map(t => html`<label class=${'chk task' + (t.done ? ' done' : '')}><input type="checkbox" checked=${t.done} onChange=${async (e) => { await patch('tasks/' + t.id, { done: e.target.checked }); q.reload(); }}/><span>${t.title}</span><small>${t.uname || ''}</small></label>`)}</div></div>`}<//>
   ${ed && html`<${Member} u=${ed} onClose=${() => setEd(null)} onDone=${() => { setEd(null); q.reload(); }}/>`}
   ${task && html`<${TaskModal} onClose=${() => setTask(false)} onDone=${() => { setTask(false); q.reload(); }}/>`}
-  ${log && html`<${ActivityLog} onClose=${() => setLog(false)}/>`}</div>`;
+  ${log && html`<${ActivityLog} onClose=${() => setLog(false)}/>`}
+  ${prof && html`<${StaffProfile} id=${prof} onClose=${() => { setProf(null); q.reload(); }}/>`}</div>`;
 }
 const gmap = (loc) => loc && /^-?[\d.]+,-?[\d.]+$/.test(loc) ? html`<a class="t-blue" target="_blank" href=${'https://www.google.com/maps?q=' + loc}><${Ic} n="pin" s=${13}/> map</a>` : '';
-function Attendance() {
+const ATT_ST = { present: ['At office', 't-green'], approved: ['Field ✓ approved', 't-green'], pending: ['Field · pending', 't-amber'], rejected: ['Rejected', 't-red'] };
+function Attendance({ onChange }) {
   const today = new Date().toISOString().slice(0, 10); const [from, setFrom] = useState(new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10)); const [to, setTo] = useState(today); const [uid, setUid] = useState('');
-  const users = useApi('users'); const q = useApi(`attendance?from=${from}&to=${to}&user=${uid}`);
-  return html`<div><div class="filterbar mt"><input type="date" value=${from} onChange=${(e) => setFrom(e.target.value)}/><input type="date" value=${to} onChange=${(e) => setTo(e.target.value)}/>
+  const users = useApi('users'); const q = useApi(`attendance?from=${from}&to=${to}&user=${uid}`); const pend = useApi('/api/hr/attendance/pending');
+  const decide = async (a, approve) => { const note = approve ? '' : (prompt('Reason for rejecting (sent to employee)', '') || ''); await run(() => api('/api/hr/attendance/' + a.id + '/decide', { body: { approve, note } }), approve ? 'Approved' : 'Rejected'); pend.reload(); q.reload(); onChange && onChange(); };
+  return html`<div>
+  <${Load} q=${pend}>${(rows) => rows.length ? html`<div class="card pad mt pend-box"><h3>⏳ Field attendance waiting for approval (${rows.length})</h3><table class="tbl"><thead><tr><th>Date</th><th>Employee</th><th>Check-in</th><th>Where / note</th><th>Distance</th><th></th></tr></thead><tbody>
+    ${rows.map(a => html`<tr><td>${dt(a.day)}</td><td><b>${a.name}</b><small>${a.role}</small></td><td>${tm(a.check_in)}</td><td>${a.note || '—'} ${gmap(a.location)}</td><td>${a.distance_m != null ? (a.distance_m > 1000 ? (a.distance_m / 1000).toFixed(1) + ' km' : a.distance_m + ' m') + ' from ' + (a.office || 'office') : 'no GPS'}</td>
+      <td class="nowrap"><${Btn} sm kind="green" onClick=${() => decide(a, true)}>Approve</${Btn}> <${Btn} sm kind="ghost" onClick=${() => decide(a, false)}>Reject</${Btn}></td></tr>`)}</tbody></table></div>` : ''}<//>
+  <div class="filterbar mt"><input type="date" value=${from} onChange=${(e) => setFrom(e.target.value)}/><input type="date" value=${to} onChange=${(e) => setTo(e.target.value)}/>
     <select class="sel" value=${uid} onChange=${(e) => setUid(e.target.value)}><option value="">All staff</option>${(users.data || []).filter(u => u.role !== 'owner').map(u => html`<option value=${u.id}>${u.name}</option>`)}</select>
     <${Btn} kind="ghost" icon="download" onClick=${() => openFile(`/api/attendance?from=${from}&to=${to}&user=${uid}&format=csv`, 'attendance.csv')}>Excel (CSV)</${Btn}></div>
-  <${Load} q=${q}>${(rows) => html`<div class="card"><table class="tbl"><thead><tr><th>Date</th><th>Employee</th><th>Check-in</th><th>Check-out</th><th>Hours</th><th>In location</th><th>Out location</th></tr></thead><tbody>
-    ${rows.length ? rows.map(r => html`<tr><td>${dt(r.day)}</td><td><b>${r.name}</b><small>${r.role}</small></td><td class="t-green">${tm(r.check_in)}</td><td>${r.check_out ? tm(r.check_out) : html`<span class="muted">—</span>`}</td><td>${r.hours != null ? r.hours + ' h' : ''}</td><td>${gmap(r.location)}</td><td>${gmap(r.out_location)}</td></tr>`) : html`<tr><td colspan="7"><${Empty}>No attendance in this period<//></td></tr>`}</tbody></table></div>`}<//>
-  <p class="muted small mt">Staff check in / out from the app (Today / Me screen). Location is captured at check-in and check-out.</p></div>`;
+  <${Load} q=${q}>${(rows) => html`<div class="card"><table class="tbl"><thead><tr><th>Date</th><th>Employee</th><th>Status</th><th>Check-in</th><th>Check-out</th><th>Hours</th><th>In location</th><th>Out location</th></tr></thead><tbody>
+    ${rows.length ? rows.map(r => { const st = ATT_ST[r.status] || ATT_ST.present; return html`<tr><td>${dt(r.day)}</td><td><b>${r.name}</b><small>${r.role}</small></td><td><span class=${st[1]}>${st[0]}</span>${r.office && r.mode === 'office' ? html`<small>${r.office}</small>` : ''}${r.note ? html`<small>${r.note}</small>` : ''}</td><td>${tm(r.check_in)}</td><td>${r.check_out ? tm(r.check_out) : html`<span class="muted">—</span>`}</td><td>${r.hours != null ? r.hours + ' h' : ''}</td><td>${gmap(r.location)}</td><td>${gmap(r.out_location)}</td></tr>`; }) : html`<tr><td colspan="8"><${Empty}>No attendance in this period<//></td></tr>`}</tbody></table></div>`}<//>
+  <p class="muted small mt">Staff check in from the app. Inside an office radius (Team → Office locations) attendance is marked automatically; outside it (field work) they add a note and it comes here for approval.</p></div>`;
+}
+const LTYPES = { casual: 'Casual', sick: 'Sick', paid: 'Paid / earned', unpaid: 'Unpaid', comp_off: 'Comp-off' };
+function LeaveAdmin({ onChange }) {
+  const [st, setSt] = useState('pending'); const q = useApi('/api/hr/leaves' + (st ? '?status=' + st : ''));
+  const decide = async (l, approve) => { const note = prompt(approve ? 'Note for employee (optional)' : 'Reason for rejecting', '') ; if (note === null) return; await run(() => api('/api/hr/leaves/' + l.id + '/decide', { body: { approve, note } }), approve ? 'Leave approved' : 'Leave rejected'); q.reload(); onChange && onChange(); };
+  return html`<div><div class="row gap mt">${[['pending', 'Pending'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['', 'All']].map(([k, l]) => html`<button class=${'chip' + (st === k ? ' on' : '')} onClick=${() => setSt(k)}>${l}</button>`)}</div>
+  <${Load} q=${q}>${(rows) => html`<div class="card mt">${rows.length ? html`<table class="tbl"><thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>
+    ${rows.map(l => html`<tr><td><b>${l.name}</b><small>${l.role}</small></td><td>${LTYPES[l.type] || l.type}${l.half_day ? ' · half day' : ''}</td><td>${dt(l.from_date)}${l.to_date !== l.from_date ? ' → ' + dt(l.to_date) : ''}</td><td>${l.half_day ? 0.5 : l.days}</td><td class="clip">${l.reason}</td>
+      <td><${Badge} s=${l.status === 'approved' ? 'active' : l.status === 'pending' ? 'pending_approval' : 'cancelled'}>${l.status}<//>${l.decided_by_name ? html`<small>${l.decided_by_name}${l.decision_note ? ' · ' + l.decision_note : ''}</small>` : ''}</td>
+      <td class="nowrap">${l.status === 'pending' && html`<${Btn} sm kind="green" onClick=${() => decide(l, true)}>Approve</${Btn}> <${Btn} sm kind="ghost" onClick=${() => decide(l, false)}>Reject</${Btn}>`}</td></tr>`)}</tbody></table>` : html`<${Empty}>No ${st || ''} leave requests<//>`}</div>`}<//>
+  <p class="muted small mt">Staff apply from the app (Me → Apply leave). They get a notification when you approve or reject.</p></div>`;
+}
+function Offices() {
+  const q = useApi('/api/hr/offices'); const [ed, setEd] = useState(null);
+  const here = () => new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => ok([p.coords.latitude.toFixed(6), p.coords.longitude.toFixed(6)]), () => no(new Error('Allow location access')), { enableHighAccuracy: true, timeout: 10000 }) : no(new Error('No GPS')));
+  return html`<div><div class="row gap between mt"><p class="muted">Attendance is marked automatically only when staff are within the radius of one of these locations. Outside → field attendance needing your approval. No location added = attendance from anywhere.</p><${Btn} icon="plus" onClick=${() => setEd({ name: 'Main office', radius_m: 150 })}>Add office location</${Btn}></div>
+  <${Load} q=${q}>${(rows) => html`<div class="card mt">${rows.length ? html`<table class="tbl"><thead><tr><th>Location</th><th>Coordinates</th><th>Radius</th><th>Active</th><th></th></tr></thead><tbody>${rows.map(o => html`<tr><td><b>${o.name}</b></td><td>${gmap(o.lat + ',' + o.lng)} <small>${(+o.lat).toFixed(5)}, ${(+o.lng).toFixed(5)}</small></td><td>${o.radius_m} m</td>
+    <td><label class="switch"><input type="checkbox" checked=${o.active} onChange=${async () => { await put('/api/hr/offices/' + o.id, { active: !o.active }); q.reload(); }}/><span></span></label></td>
+    <td class="nowrap"><button class="icbtn" onClick=${() => setEd(o)}><${Ic} n="edit" s=${15}/></button><button class="icbtn" onClick=${async () => { if (confirm('Delete this location?')) { await del('/api/hr/offices/' + o.id); q.reload(); } }}><${Ic} n="trash" s=${15}/></button></td></tr>`)}</tbody></table>` : html`<${Empty}>No office location yet — attendance can be marked from anywhere.<//>`}</div>`}<//>
+  ${ed && html`<${OfficeEdit} o=${ed} here=${here} onClose=${() => setEd(null)} onDone=${() => { setEd(null); q.reload(); }}/>`}</div>`;
+}
+function OfficeEdit({ o, here, onClose, onDone }) {
+  const [v, bind, setV] = useForm(o);
+  return html`<${Modal} title=${o.id ? 'Edit office location' : 'Add office location'} onClose=${onClose} foot=${html`<${Btn} onClick=${async () => { await run(() => o.id ? put('/api/hr/offices/' + o.id, v) : api('/api/hr/offices', { body: v }), 'Saved'); onDone(); }}>Save</${Btn}>`}>
+    <div class="form2"><${F} l="Name"><input ...${bind('name')} placeholder="Main office / Godown"/></${F}><${F} l=${'Allowed radius: ' + (v.radius_m || 150) + ' m'}><input type="range" min="30" max="1000" step="10" ...${bind('radius_m')}/></${F}>
+    <${F} l="Latitude"><input ...${bind('lat')} placeholder="25.34xxxx"/></${F}><${F} l="Longitude"><input ...${bind('lng')} placeholder="74.63xxxx"/></${F}></div>
+    <div class="row gap"><${Btn} kind="ghost" icon="pin" onClick=${async () => { try { const [la, ln] = await here(); setV(x => ({ ...x, lat: la, lng: ln })); toast('Current location filled'); } catch (e) { toast(e.message, 'err'); } }}>Use my current location</${Btn}>
+      <small class="muted">Tip: stand inside the office and tap this, or paste coordinates from Google Maps (long-press → copy).</small></div><//>`;
+}
+function PolicyAdmin() {
+  const q = useApi('/api/hr/policy/status'); const [text, setText] = useState(null);
+  useEffect(() => { if (q.data && text == null) setText(q.data.text || ''); }, [q.data]);
+  return html`<${Load} q=${q}>${(d) => html`<div class="g2c wide-l mt"><div class="card pad"><h3>Employee policy ${d.version ? '· v' + d.version : ''}</h3><p class="muted small">Staff must read and accept it in the app / CRM before they continue. Changing the text creates a new version and everyone accepts again.</p>
+    <textarea rows="16" value=${text || ''} onInput=${(e) => setText(e.target.value)} placeholder="1. Office timings: 10 AM – 7 PM&#10;2. Attendance must be marked from the app…&#10;3. Leave must be applied 2 days in advance…"></textarea>
+    <div class="savebar"><${Btn} onClick=${async () => { await run(() => put('/api/hr/policy', { text }), 'Policy saved'); q.reload(); }}>Save policy</${Btn}></div></div>
+    <div class="card pad"><h3>Acceptance status</h3>${d.staff.map(u => html`<div class="lrow"><div><b>${u.name}</b><small>${u.role}</small></div>${u.accepted_at ? html`<span class="t-green small">✓ Accepted ${dt(u.accepted_at, 1)}</span>` : html`<span class="t-red small">Not accepted yet</span>`}</div>`)}</div></div>`}<//>`;
+}
+const DOC_KINDS = { photo: 'Photo', id_proof: 'ID proof (Aadhaar / PAN / DL)', address_proof: 'Address proof', education: 'Education certificate', experience: 'Experience / relieving letter', reference: 'Reference letter', agreement: 'Signed agreement / policy', other: 'Other' };
+export function StaffProfile({ id, onClose }) {
+  const q = useApi('/api/hr/staff/' + id); const [v, setV] = useState(null); const [kind, setKind] = useState('id_proof'); const [ref, setRef] = useState({ name: '', relation: '', phone: '' });
+  useEffect(() => { if (q.data) setV({ ...q.data.user, dob: (q.data.user.dob || '').slice(0, 10), joining_date: (q.data.user.joining_date || '').slice(0, 10) }); }, [q.data]);
+  const upload = async (files, priv = true) => { const fd = new FormData(); [...files].forEach(f => fd.append('files', f)); return (await api('/api/cms/media?private=' + (priv ? 1 : 0), { body: fd })).ids; };
+  const fld = (k, l, type) => html`<${F} l=${l}><input type=${type || 'text'} value=${v[k] || ''} onInput=${(e) => setV({ ...v, [k]: e.target.value })}/></${F}>`;
+  return html`<${Modal} wide title="Staff record" onClose=${onClose} foot=${html`<${Btn} onClick=${async () => { await run(() => put('/api/hr/staff/' + id, v), 'Saved'); q.reload(); }}>Save details</${Btn}>`}>
+  <${Load} q=${q}>${(d) => !v ? '' : html`<div class="staffprof">
+    <div class="sp-head">${v.photo_id ? html`<${PrivImg} cls="sp-photo" id=${v.photo_id}/>` : html`<span class="av big">${initials(v.name)}</span>`}
+      <div><h3>${v.name}</h3><p class="muted small">${{ sales: 'Sales executive', tech: 'Technician', owner: 'Owner' }[v.role]} · ${v.email} · ${v.phone ? '+' + v.phone : ''}</p>
+      <label class="btn b-ghost sm filebtn"><${Ic} n="camera" s=${14}/> ${v.photo_id ? 'Change' : 'Upload'} photo<input type="file" accept="image/*" hidden onChange=${async (e) => { const [m] = await run(() => upload(e.target.files)); setV({ ...v, photo_id: m }); toast('Photo added — click Save details'); }}/></label></div>
+      <div class="sp-k"><div><small>This month</small><b>${d.att.present} days</b></div><div><small>Pending</small><b>${d.att.pending}</b></div><div><small>Policy</small><b class=${d.policy.accepted || !d.policy.version ? 't-green' : 't-red'}>${!d.policy.version ? '—' : d.policy.accepted ? '✓ v' + d.policy.version : 'Not accepted'}</b></div></div></div>
+    <h4>Personal & job details</h4><div class="form2">${fld('designation', 'Designation')}${fld('joining_date', 'Joining date', 'date')}${fld('dob', 'Date of birth', 'date')}${fld('blood_group', 'Blood group')}${fld('emergency_name', 'Emergency contact name')}${fld('emergency_phone', 'Emergency contact phone')}
+      <${F} l="Address" full><input value=${v.address || ''} onInput=${(e) => setV({ ...v, address: e.target.value })}/></${F}><${F} l="HR notes (private)" full><textarea rows="2" value=${v.hr_notes || ''} onInput=${(e) => setV({ ...v, hr_notes: e.target.value })}></textarea></${F}></div>
+    <h4>Documents (private — only owner can open)</h4>
+    ${d.docs.length ? html`<div class="doclist">${d.docs.map(x => html`<div class="lrow"><div><b>${DOC_KINDS[x.kind] || x.kind}</b><small>${x.title || ''} · ${dt(x.created_at)}</small></div><div class="row gap"><button class="btn b-ghost sm" onClick=${() => openFile('/media/' + x.media_id, x.title || 'document')}>Open</button><button class="icbtn" onClick=${async () => { if (confirm('Delete this document?')) { await del(`/api/hr/staff/${id}/docs/${x.id}`); q.reload(); } }}><${Ic} n="trash" s=${14}/></button></div></div>`)}</div>` : html`<p class="muted small">No documents yet.</p>`}
+    <div class="row gap"><select class="sel" value=${kind} onChange=${(e) => setKind(e.target.value)}>${Object.entries(DOC_KINDS).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>
+      <label class="btn b-ghost sm filebtn"><${Ic} n="plus" s=${14}/> Upload (photo / PDF)<input type="file" accept="image/*,application/pdf" hidden onChange=${async (e) => { const f = e.target.files[0]; if (!f) return; const [m] = await run(() => upload(e.target.files)); await api(`/api/hr/staff/${id}/docs`, { body: { media_id: m, kind, title: f.name } }); toast('Document saved'); q.reload(); }}/></label></div>
+    <h4>References</h4>${d.refs.map(x => html`<div class="lrow"><div><b>${x.name}</b><small>${[x.relation, x.phone && '+' + x.phone, x.note].filter(Boolean).join(' · ')}</small></div><button class="icbtn" onClick=${async () => { await del(`/api/hr/staff/${id}/refs/${x.id}`); q.reload(); }}><${Ic} n="trash" s=${14}/></button></div>`)}
+    <div class="row gap"><input placeholder="Name" value=${ref.name} onInput=${(e) => setRef({ ...ref, name: e.target.value })}/><input placeholder="Relation / company" value=${ref.relation} onInput=${(e) => setRef({ ...ref, relation: e.target.value })}/><input placeholder="Phone" value=${ref.phone} onInput=${(e) => setRef({ ...ref, phone: e.target.value })}/><${Btn} sm kind="ghost" icon="plus" onClick=${async () => { if (!ref.name) return; await api(`/api/hr/staff/${id}/refs`, { body: ref }); setRef({ name: '', relation: '', phone: '' }); q.reload(); }}>Add</${Btn}></div>
+    <h4>Leave history</h4>${d.leaves.length ? d.leaves.slice(0, 10).map(l => html`<div class="lrow"><div><b>${LTYPES[l.type] || l.type}</b><small>${dt(l.from_date)}${l.to_date !== l.from_date ? ' → ' + dt(l.to_date) : ''} · ${l.reason}</small></div><${Badge} s=${l.status === 'approved' ? 'active' : l.status === 'pending' ? 'pending_approval' : 'cancelled'}>${l.status}<//></div>`) : html`<p class="muted small">No leaves.</p>`}
+  </div>`}<//><//>`;
 }
 function LiveLocation() {
   const q = useApi('team/locations'); const [sel, setSel] = useState(null); const [day, setDay] = useState(new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)); const [pts, setPts] = useState([]);
@@ -324,4 +392,11 @@ export function JobTime({ j, onStart }) {
     <div class="jt-g"><div><small>On the way</small><b>${j.travel_started_at ? tm(j.travel_started_at) : '—'}</b></div><div><small>Work started</small><b>${j.work_started_at ? tm(j.work_started_at) : '—'}</b></div>
       <div><small>Completed</small><b>${j.work_ended_at ? tm(j.work_ended_at) : '—'}</b></div><div><small>Travel</small><b>${hm(travelMin)}</b></div><div class="jt-main"><small>Time on job</small><b>${hm(workMin)}</b></div></div>
     ${!j.work_started_at && onStart && html`<${Btn} sm kind="green" icon="clock" onClick=${onStart}>Start work timer</${Btn}>`}</div>`;
+}
+
+// Private images (staff photos / documents) are loaded with the login token, never by public URL
+function PrivImg({ id, cls }) {
+  const [u, setU] = useState('');
+  useEffect(() => { let url; fetch('/media/' + id, { headers: { Authorization: 'Bearer ' + auth.token } }).then(r => r.ok ? r.blob() : null).then(b => { if (b) { url = URL.createObjectURL(b); setU(url); } }); return () => url && URL.revokeObjectURL(url); }, [id]);
+  return u ? html`<img class=${cls} src=${u}/>` : html`<span class=${'av big ' + (cls || '')}></span>`;
 }

@@ -183,10 +183,17 @@ async function seedV32() { // testimonials section on home
   if (!hs.find(x => x.k === 'testimonials')) { const i = hs.findIndex(x => x.k === 'reviews'); hs.splice(i < 0 ? hs.length : i, 0, { k: 'testimonials', on: true }); await setSetting('home_sections', JSON.stringify(hs)); }
   await setSetting('v32', '1');
 }
+async function seedV33() { // testimonials replace Google reviews on home
+  const s = await getSettings(true);
+  if (s.v33 === '1') return;
+  let hs = []; try { hs = JSON.parse(s.home_sections || '[]'); } catch (e) { }
+  hs = hs.map(x => x.k === 'reviews' ? { ...x, on: false } : x); await setSetting('home_sections', JSON.stringify(hs));
+  await setSetting('v33', '1');
+}
 async function seed() {
   await seedAutomations();
   const s = await getSettings(true);
-  if (s.seeded === '1') { await seedV2().catch(e => console.error('[seedV2]', e.message)); await seedV3().catch(e => console.error('[seedV3]', e.message)); await seedV31().catch(e => console.error('[seedV31]', e.message)); await seedV32().catch(e => console.error('[seedV32]', e.message)); return; }
+  if (s.seeded === '1') { await seedV2().catch(e => console.error('[seedV2]', e.message)); await seedV3().catch(e => console.error('[seedV3]', e.message)); await seedV31().catch(e => console.error('[seedV31]', e.message)); await seedV32().catch(e => console.error('[seedV32]', e.message)); await seedV33().catch(e => console.error('[seedV33]', e.message)); return; }
   console.log('[seed] first run — seeding');
   const defaults = {
     company_name: 'IT PARADISE', tagline: 'Technology, integrated. Since 2006.', city: 'Bhilwara, Rajasthan', address: 'Bhilwara, Rajasthan',
@@ -244,6 +251,7 @@ async function seed() {
   await seedV3();
   await seedV31();
   await seedV32();
+  await seedV33();
 }
 
 async function seedDemo() {

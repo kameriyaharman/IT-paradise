@@ -8,7 +8,7 @@
       <% if (cat.video_id) { %><video autoplay muted loop playsinline preload="metadata" <%- cat.banner_id ? 'poster="/media/' + cat.banner_id + '"' : '' %>><source src="/media/<%= cat.video_id %>"></video>
       <% } else if (yt) { %><iframe src="https://www.youtube-nocookie.com/embed/<%= yt[1] %>?autoplay=1&mute=1&loop=1&playlist=<%= yt[1] %>&controls=0&modestbranding=1&playsinline=1&rel=0" title="<%= cat.name %> video" allow="autoplay; encrypted-media" loading="lazy"></iframe>
       <% } else if (cat.video_url) { %><video autoplay muted loop playsinline preload="metadata"><source src="<%= cat.video_url %>"></video>
-      <% } else if (cat.banner_id) { %><img src="/media/<%= cat.banner_id %>" alt="<%= cat.name %>">
+      <% } else if (cat.banner_id) { %><img src="/media/<%= cat.banner_id %>?w=1600" srcset="/media/<%= cat.banner_id %>?w=800 800w, /media/<%= cat.banner_id %>?w=1600 1600w" sizes="100vw" alt="<%= cat.name %>">
       <% } else { %><div class="ch-art"><%- art(heroArt) %></div><% } %>
     </div>
     <div class="ch-copy">
@@ -29,7 +29,7 @@
     <div class="ci-types"><% (cat.subtypes || '').split(',').filter(Boolean).forEach(t => { t = t.trim(); %><a href="?type=<%= encodeURIComponent(t) %>#plist" class="ci-type <%= query.type === t ? 'on' : '' %>"><b><%= t %></b><small><%= tc[t] || 0 %> product<%= (tc[t] || 0) === 1 ? "" : "s" %></small><%- icon('arrow', 14) %></a><% }) %></div>
   </section>
   <% } %>
-  <% if (brand) { %><section class="brand-hero"><div class="bh-logo"><% if (brand.logo_id) { %><img src="/media/<%= brand.logo_id %>" alt="<%= brand.name %>"><% } else { %><b><%= brand.name %></b><% } %></div><div><div class="eyebrow">BRAND</div><h1 class="h1"><%= brand.name %></h1><p class="muted"><%= brand.about || ('Genuine ' + brand.name + ' products — supplied, installed and supported by IT Paradise, Bhilwara.') %></p></div></section><% } %>
+  <% if (brand) { %><section class="brand-hero"><div class="bh-logo"><% if (brand.logo_id) { %><img src="/media/<%= brand.logo_id %>?w=320" alt="<%= brand.name %>"><% } else { %><b><%= brand.name %></b><% } %></div><div><div class="eyebrow">BRAND</div><h1 class="h1"><%= brand.name %></h1><p class="muted"><%= brand.about || ('Genuine ' + brand.name + ' products — supplied, installed and supported by IT Paradise, Bhilwara.') %></p></div></section><% } %>
   <% if (cat) { %>
   <div class="filters">
     <% (cat.subtypes || '').split(',').filter(Boolean).forEach(t => { %><a href="<%= qs({ type: query.type === t ? '' : t, page: '' }) %>" class="fchip <%= query.type === t ? 'on' : '' %>"><%= t %></a><% }) %>

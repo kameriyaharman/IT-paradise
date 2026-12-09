@@ -5,7 +5,7 @@
     <div class="pd-gal">
       <div class="pd-main" id="pdMain" data-zoomable title="Click to zoom"><%- img(p, 'big') %><span class="zoom-hint"><%- icon('zoom', 16) %> Click to zoom</span></div>
       <div class="pd-thumbs">
-        <% if (p.image_ids && p.image_ids.length) { p.image_ids.forEach((id, i) => { %><button class="<%= i === 0 ? 'on' : '' %>" data-src="/media/<%= id %>"><img src="/media/<%= id %>" alt=""></button><% }) } else { %>
+        <% if (p.image_ids && p.image_ids.length) { p.image_ids.forEach((id, i) => { %><button class="<%= i === 0 ? 'on' : '' %>" data-src="/media/<%= id %>"><img src="/media/<%= id %>?w=160" alt="" loading="lazy"></button><% }) } else { %>
         <button class="on"><%- art(p.art) %></button><% together.slice(0, 3).forEach(t => { %><button><%- art(t.art) %></button><% }) %><button><%- art(p.art) %></button><% } %>
       </div>
     </div>
@@ -24,6 +24,7 @@
         <button class="btn btn-navy addq" data-addq="<%= p.id %>" data-pname="<%= p.name %>" data-qtyfrom="#pdQty"><%- icon('cart', 16) %> <%= dealer ? 'Add to cart' : 'Add to quote' %></button>
         <a class="btn btn-outline" href="tel:<%= s.phone_sales || '' %>"><%- icon('phone', 16) %> Call</a>
       </div>
+      <% const xl = (p.links || []).filter(l => l.show !== false && l.url); if (xl.length) { %><div class="xlinks"><span class="muted small">Also see:</span><% xl.forEach(l => { %><a class="btn btn-sm btn-outline" href="<%= l.url %>" target="_blank" rel="noopener nofollow"><%= l.label %> <%- icon('ext', 13) %></a><% }) %></div><% } %>
       <div class="perks"><div><%- icon('truck', 18) %><span>Delivery in Bhilwara</span></div><div><%- icon('tool', 18) %><span>Installation</span></div><div><%- icon('shield', 18) %><span><%= p.warranty_months >= 12 ? (p.warranty_months / 12) + '-year' : p.warranty_months + '-month' %> warranty</span></div><div><%- icon('headset', 18) %><span>Expert support</span></div></div>
     </div>
   </section>
