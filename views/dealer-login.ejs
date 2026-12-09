@@ -20,7 +20,7 @@
     </form>
     <% } else { %>
     <form method="post" action="/dealer/register" class="qform">
-      <input type="text" name="hp_x7" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      
       <label>Firm / shop name *<input name="firm" required value="<%= form.firm || '' %>"></label>
       <div class="g2"><label>Your name *<input name="name" required value="<%= form.name || '' %>"></label><label>Mobile *<input name="phone" required inputmode="tel" value="<%= form.phone || '' %>"></label></div>
       <div class="g2"><label>Email *<input name="email" type="email" required value="<%= form.email || '' %>"></label><label>GSTIN<input name="gstin" value="<%= form.gstin || '' %>" placeholder="08XXXXX…"></label></div>

@@ -44,7 +44,7 @@
         <% together.forEach(t => { %><div class="fbt-row"><a href="/product/<%= t.slug %>" class="fbt-img"><%- img(t) %></a><div><a href="/product/<%= t.slug %>"><%= t.name %></a><b><%= priceOf(t) ? '₹' + inr(priceOf(t)) : 'On request' %></b></div><button class="btn btn-xs btn-outline addq" data-addq="<%= t.id %>" data-pname="<%= t.name %>"><%= dealer ? 'Add to cart' : 'Add to quote' %></button></div><% }) %>
       </div>
       <form class="card qform" data-api="/api/public/enquiry"><h3>Quick enquiry</h3>
-        <input type="hidden" name="product_id" value="<%= p.id %>"><input type="hidden" name="form" value="Product page quick enquiry"><input type="hidden" name="items"><input type="text" name="hp_x7" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="product_id" value="<%= p.id %>"><input type="hidden" name="form" value="Product page quick enquiry"><input type="hidden" name="items">
         <label>Name<input name="name" required></label><label>Mobile<input name="mobile" required inputmode="tel"></label><label>Quantity<input name="quantity" value="1" inputmode="numeric"></label>
         <div class="added muted small" hidden></div>
         <button class="btn btn-primary btn-block">Send enquiry</button><p class="merr" hidden></p>

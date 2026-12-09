@@ -30,7 +30,7 @@
     <div class="eyebrow">ENQUIRY</div>
     <h3 id="enq-h">Enquire about this product</h3>
     <div class="enq-prod" hidden><span class="enq-pname"></span><b class="enq-price"></b></div>
-    <input type="hidden" name="product_id"><input type="hidden" name="form" value="Product enquiry popup"><input type="text" name="hp_x7" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <input type="hidden" name="product_id"><input type="hidden" name="form" value="Product enquiry popup">
     <div class="g2"><label>Name<input name="name" required placeholder="Ramesh Jain"></label><label>Mobile<input name="mobile" required inputmode="tel" placeholder="+91 98XXX XXXXX"></label></div>
     <div class="g2"><label>Quantity<input name="quantity" inputmode="numeric" placeholder="8"></label><label>City<input name="city" placeholder="Bhilwara"></label></div>
     <label class="need-wrap" hidden>Requirement<input name="need" placeholder="e.g. CCTV for office"></label>
@@ -46,7 +46,7 @@
     <button type="button" class="mx" data-close aria-label="Close"><%- icon('x', 20) %></button>
     <div class="eyebrow">REQUEST A SERVICE</div>
     <h3 id="svc-h">Something not working?</h3>
-    <input type="text" name="hp_x7" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+    
     <div class="chips"><% ['Computer','CCTV','Network','Attendance','UPS','Printer'].forEach((c,i) => { %><label><input type="radio" name="category" value="<%= c %>" <%= i===1?'checked':'' %>><span><%= c %></span></label><% }) %></div>
     <label>Problem<input name="problem" required placeholder="3 cameras not showing"></label>
     <div class="g2"><label>Name<input name="name" placeholder="Your name"></label><label>Mobile<input name="mobile" required inputmode="tel" placeholder="Registered number"></label></div>

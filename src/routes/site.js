@@ -205,10 +205,13 @@ r.post('/dealer/login', h(async (req, res) => {
   D.setCookie(res, d.id);
   res.redirect(d.status === 'approved' ? (req.body.next && /^\/[\w\-/?=&]*$/.test(req.body.next) ? req.body.next : '/dealer') : '/dealer');
 }));
+const regHits = new Map(); // simple anti-spam: max 5 registrations per IP per hour
 r.post('/dealer/register', h(async (req, res) => {
   const b = await base(req); const f = req.body || {};
+  const ip = req.ip || ''; const now = Date.now(); const hits = (regHits.get(ip) || []).filter(t => now - t < 3600e3);
+  if (hits.length >= 5) return res.render('dealer-login', { ...b, query: req.query, tab: 'register', err: 'Too many registrations from this network — please try after some time or call us.', ok: '', form: f, title: 'Dealer Registration | IT Paradise', desc: '' });
+  hits.push(now); regHits.set(ip, hits);
   const back = (err) => res.render('dealer-login', { ...b, tab: 'register', err, ok: '', form: f, title: 'Dealer Registration | IT Paradise', desc: '' });
-  if (f.hp_x7) return back('Could not submit — please try again.'); // spam trap
   if (!f.firm || !f.name || !f.email || !f.phone || String(f.password || '').length < 6) return back('Please fill firm, name, mobile, email and a password of at least 6 characters.');
   if (await one('SELECT 1 FROM dealers WHERE lower(email)=lower($1)', [f.email.trim()])) return back('This email is already registered — please log in.');
   const { normPhone, notifyRole } = require('../notify');
