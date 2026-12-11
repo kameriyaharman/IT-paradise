@@ -6,6 +6,9 @@ const { migrate, getSettings, setSetting, one } = require('./src/db');
 const { seed } = require('./src/seed');
 const automations = require('./src/automations');
 
+// Bumped on each release so a deploy can be confirmed at /health
+const BUILD = '2026-12-11.2';
+
 const app = express();
 app.set('trust proxy', 1);
 app.set('view engine', 'ejs');
@@ -40,7 +43,7 @@ app.get(['/download/app', '/download/ITParadise.apk'], (req, res) => {
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
   res.download(f, 'ITParadise.apk');
 });
-app.get('/health', (req, res) => res.json({ ok: true }));
+app.get('/health', (req, res) => res.json({ ok: true, build: BUILD, db: require('./src/db').EMBEDDED ? 'embedded' : 'external' }));
 app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '7d', setHeaders: (res, f) => { if (/[\\/]crm[\\/]/.test(f)) res.setHeader('Cache-Control', 'no-cache'); } }));
 app.use('/vendor/preact', express.static(path.join(__dirname, 'node_modules/preact/dist'), { maxAge: '30d' }));
 app.use('/vendor/hooks', express.static(path.join(__dirname, 'node_modules/preact/hooks/dist'), { maxAge: '30d' }));
@@ -123,5 +126,6 @@ const PORT = process.env.PORT || 3000;
   await migrate();
   await seed();
   automations.start();
+  require('./src/db').startBackups();
   app.listen(PORT, () => console.log(`IT Paradise running on :${PORT}`));
 })().catch((e) => { console.error('Startup failed', e); process.exit(1); });

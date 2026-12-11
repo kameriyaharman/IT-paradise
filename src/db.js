@@ -203,6 +203,37 @@ async function importFromPostgres() {
   } finally { await client.end().catch(() => {}); }
 }
 
+// Embedded mode: automatic daily copy of the whole database (incl. images) in DATA_DIR/backups,
+// keeping the last BACKUP_KEEP (default 7). Restore = stop app, replace DATA_DIR/pgdata with the
+// unpacked archive, start app.
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+async function backupNow() {
+  if (!EMBEDDED) return null;
+  const db = lite || await liteReady;
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const blob = await exclusive(() => db.dumpDataDir('gzip'));
+  const day = new Date().toISOString().slice(0, 10);
+  const file = path.join(BACKUP_DIR, `pgdata-${day}.tar.gz`);
+  fs.writeFileSync(file + '.tmp', Buffer.from(await blob.arrayBuffer()));
+  fs.renameSync(file + '.tmp', file);
+  const keep = parseInt(process.env.BACKUP_KEEP || '7', 10);
+  const all = fs.readdirSync(BACKUP_DIR).filter(f => /^pgdata-.*\.tar\.gz$/.test(f)).sort();
+  for (const f of all.slice(0, Math.max(0, all.length - keep))) fs.rmSync(path.join(BACKUP_DIR, f), { force: true });
+  console.log('[backup] saved', file);
+  return file;
+}
+function startBackups() {
+  if (!EMBEDDED) return;
+  const tick = async () => {
+    try {
+      const day = new Date().toISOString().slice(0, 10);
+      if (!fs.existsSync(path.join(BACKUP_DIR, `pgdata-${day}.tar.gz`))) await backupNow();
+    } catch (e) { console.error('[backup] failed', e.message); }
+  };
+  setTimeout(tick, 5 * 60 * 1000).unref();          // first one shortly after start
+  setInterval(tick, 60 * 60 * 1000).unref();        // then check hourly, one copy per day
+}
+
 const settingsCache = { at: 0, data: {} };
 async function getSettings(force) {
   if (!force && Date.now() - settingsCache.at < 15000) return settingsCache.data;
@@ -219,4 +250,4 @@ async function setSetting(key, value) {
 // `pool` is only exported for compatibility; in embedded mode it is a tiny shim.
 const poolExport = EMBEDDED ? { query: (t, p) => raw(t, p) } : pool;
 
-module.exports = { pool: poolExport, q, one, tx, nextNumber, migrate, getSettings, setSetting, EMBEDDED, DATA_DIR };
+module.exports = { pool: poolExport, q, one, tx, nextNumber, migrate, getSettings, setSetting, EMBEDDED, DATA_DIR, backupNow, startBackups };
