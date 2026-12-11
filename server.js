@@ -7,7 +7,7 @@ const { seed } = require('./src/seed');
 const automations = require('./src/automations');
 
 // Bumped on each release so a deploy can be confirmed at /health
-const BUILD = '2026-12-11.2';
+const BUILD = '2026-12-11.3';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -43,7 +43,11 @@ app.get(['/download/app', '/download/ITParadise.apk'], (req, res) => {
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
   res.download(f, 'ITParadise.apk');
 });
-app.get('/health', (req, res) => res.json({ ok: true, build: BUILD, db: require('./src/db').EMBEDDED ? 'embedded' : 'external' }));
+app.get('/health', (req, res) => {
+  const d = require('./src/db'); let since = null;
+  if (d.EMBEDDED) { try { since = require('fs').statSync(path.join(d.DATA_DIR, 'pgdata', 'PG_VERSION')).mtime; } catch (e) {} }
+  res.json({ ok: true, build: BUILD, db: d.EMBEDDED ? 'embedded' : 'external', db_since: since });
+});
 app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '7d', setHeaders: (res, f) => { if (/[\\/]crm[\\/]/.test(f)) res.setHeader('Cache-Control', 'no-cache'); } }));
 app.use('/vendor/preact', express.static(path.join(__dirname, 'node_modules/preact/dist'), { maxAge: '30d' }));
 app.use('/vendor/hooks', express.static(path.join(__dirname, 'node_modules/preact/hooks/dist'), { maxAge: '30d' }));
