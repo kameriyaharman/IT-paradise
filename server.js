@@ -7,7 +7,7 @@ const { seed } = require('./src/seed');
 const automations = require('./src/automations');
 
 // Bumped on each release so a deploy can be confirmed at /health
-const BUILD = '2026-12-11.3';
+const BUILD = '2026-12-11.4';
 
 const app = express();
 app.set('trust proxy', 1);

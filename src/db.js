@@ -48,14 +48,19 @@ if (!EMBEDDED) {
 // still be shutting down, so wait for it (up to ~90s) instead of opening the files twice.
 const LOCK = path.join(DATA_DIR, 'db.lock');
 function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
+// The newest process wins: an older app process still holding the database (e.g. after a
+// redeploy) is asked to shut down cleanly (SIGTERM → it closes the DB and exits), and is
+// force-stopped only if it does not exit within ~20s.
 async function takeLock() {
-  for (let i = 0; i < 90; i++) {
+  let asked = 0;
+  for (let i = 0; i < 60; i++) {
     try { fs.writeFileSync(LOCK, String(process.pid), { flag: 'wx' }); return; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
       const pid = parseInt(fs.readFileSync(LOCK, 'utf8'), 10);
       if (!pid || pid === process.pid || !alive(pid)) { fs.rmSync(LOCK, { force: true }); continue; }
-      if (i === 0) console.log(`[db] waiting for previous process ${pid} to release the database…`);
-      await new Promise(r => setTimeout(r, 1000));
+      if (!asked) { console.log(`[db] previous process ${pid} holds the database — asking it to stop`); try { process.kill(pid, 'SIGTERM'); } catch (e2) {} asked = Date.now(); }
+      else if (Date.now() - asked > 20000) { console.log(`[db] previous process ${pid} did not stop — killing it`); try { process.kill(pid, 'SIGKILL'); } catch (e2) {} await new Promise(r => setTimeout(r, 1000)); fs.rmSync(LOCK, { force: true }); continue; }
+      await new Promise(r => setTimeout(r, 500));
     }
   }
   throw new Error('Database is locked by another running process (' + LOCK + ')');
