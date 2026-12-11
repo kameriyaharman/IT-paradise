@@ -1,4 +1,4 @@
-import { html, useState, useEffect, api, put, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, ProductPicker, Empty, openFile, auth, waLink, openExternal, CustomerPicker, LineInput, STATES_IN } from './ui.js';
+import { html, useState, useEffect, api, put, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, ProductPicker, Empty, openFile, auth, waLink, openExternal, sharePdf, downloadBlob, CustomerPicker, LineInput, STATES_IN } from './ui.js';
 export const DOC_TYPES = { tax_invoice: 'Tax invoice (GST)', bill_of_supply: 'Bill of supply (non-GST)' };
 export const SUPPLY = { goods: 'Goods', service: 'Services' };
 
@@ -103,7 +103,16 @@ export function QuoteEditor({ id, user, mobile }) {
     return r;
   };
   const send = async (channel) => { const r = await run(() => api(`quotations/${id}/send`, { body: { channel } }));
-    if (r.ok) toast('Sent on ' + channel + ' ✓'); else if (channel === 'whatsapp' && r.waLink) { toast('WhatsApp API not connected — opening WhatsApp', 'warn'); openExternal(r.waLink); } else toast('Not sent: ' + (r.error || r.status), 'err'); load(); };
+    if (r.ok) toast('Sent on ' + channel + ' ✓');
+    else if (channel === 'whatsapp' && r.waLink) {
+      // No WhatsApp API: share the PDF file itself (with the message) — pick the customer in WhatsApp
+      const shared = await sharePdf(`/api/quotations/${id}/pdf`, r.filename || ('Quotation ' + qt.number + '.pdf'), r.text);
+      if (!shared) {
+        const x = await fetch(`/api/quotations/${id}/pdf`, { headers: { Authorization: 'Bearer ' + auth.token } });
+        if (x.ok) downloadBlob(await x.blob(), r.filename || ('Quotation ' + qt.number + '.pdf'));
+        toast('PDF downloaded — attach it in the WhatsApp chat that opens', 'warn'); openExternal(r.waLink);
+      }
+    } else toast('Not sent: ' + (r.error || r.status), 'err'); load(); };
   const convert = async () => { if (!confirm('Convert to sales order? Stock will be reserved and GST invoice created.')) return; const o = await run(() => api(`quotations/${id}/convert`, { body: {} }), 'Order created'); go('/orders/' + o.id); };
   if (!isNew && !qt) return html`<div class="spin"><span></span></div>`;
   return html`<div>

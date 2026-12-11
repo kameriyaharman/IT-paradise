@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useRef, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, STAGES, STAGE, SOURCES, CATS, LOST, localInput, waLink, Empty, auth, openFile , CustomerPicker, PartyForm } from './ui.js';
+import { html, useState, useEffect, useRef, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, STAGES, STAGE, SOURCES, CATS, LOST, localInput, waLink, leadReply, Empty, auth, openFile , CustomerPicker, PartyForm } from './ui.js';
 
 const SRC_COL = { whatsapp: '#22C55E', website: '#1E9BE0', call: '#6366F1', indiamart: '#F59E0B', instagram: '#E1306C', facebook: '#1877F2', walkin: '#94A3B8', linkedin: '#0A66C2', google: '#EA4335', email: '#0EA5E9', reference: '#8B5CF6', manual: '#64748B' };
 
@@ -161,7 +161,7 @@ export function LeadDetail({ id, user, mobile }) {
           <div><small>Lead score</small><b><${Badge} s=${L.priority}>${L.priority === 'hot' ? 'Hot 🔥' : L.priority === 'warm' ? 'Warm' : 'Cold'}<//> ${L.score}</b></div>
           <div><small>Value</small><b>${inr(L.value)}</b></div>${L.utm && (L.utm.utm_source || L.utm.gclid || L.utm.fbclid) && html`<div><small>Campaign</small><b>${[L.utm.utm_source, L.utm.utm_medium, L.utm.utm_campaign].filter(Boolean).join(' / ') || (L.utm.gclid ? 'Google Ads click' : 'Facebook ad click')}</b></div>`}${L.page_url && html`<div><small>Enquiry page</small><b class="clip1"><a class="t-blue" target="_blank" href=${L.page_url}>${L.page_url.replace(/^https?:\/\/[^/]+/, '') || '/'}</a></b></div>`}${L.quantity && html`<div><small>Quantity</small><b>${L.quantity}</b></div>`}</div>
           <div class="row gap mt"><a class="btn b-ghost" href=${tel} onClick=${() => act('call', 'Called customer')}><${Ic} n="phone" s=${16}/> Call</a>
-            <a class="btn b-wa" href=${waLink(L.phone, `Namaste ${L.name} ji, ${auth.user.name} from IT Paradise.`)} target="_blank" onClick=${() => act('whatsapp', 'WhatsApp opened')}><${Ic} n="wa" s=${16}/> WhatsApp</a>
+            <a class="btn b-wa" href=${waLink(L.phone, leadReply(L))} target="_blank" onClick=${() => act('whatsapp', 'WhatsApp opened')}><${Ic} n="wa" s=${16}/> WhatsApp</a>
             <${Btn} kind="navy" icon="pin" onClick=${() => act('visit', 'Site visit done')}>Visit</${Btn}><${Btn} kind="ghost" sm icon="edit" onClick=${() => setEdit(true)}>Edit</${Btn}></div>`}
         </div>
         <div class="card pad"><h3>Schedule follow-up</h3>

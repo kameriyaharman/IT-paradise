@@ -2,11 +2,13 @@
   "name": "itparadise-staff-app",
   "version": "1.0.0",
   "private": true,
-  "description": "IT Paradise staff app (Owner / Sales / Technician) — Capacitor Android wrapper around /app",
+  "description": "IT Paradise staff app (Owner / Sales / Technician) \u2014 Capacitor Android wrapper around /app",
   "dependencies": {
     "@capacitor/android": "^8.0.0",
     "@capacitor/browser": "^8.0.0",
-    "@capacitor/core": "^8.0.0"
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/share": "^8.0.3",
+    "@capacitor/filesystem": "^8.1.6"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",

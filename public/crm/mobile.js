@@ -1,5 +1,5 @@
 // Staff mobile app (Android APK wraps this): role-based dashboards for Owner, Sales, Technician
-import { html, useState, useEffect, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, toast, run, Btn, Search, Empty, waLink, auth, Scanner, STAGES, SOURCES, Modal, F, useForm, PolicyGate } from './ui.js';
+import { html, useState, useEffect, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, toast, run, Btn, Search, Empty, waLink, leadReply, auth, Scanner, STAGES, SOURCES, Modal, F, useForm, PolicyGate } from './ui.js';
 import * as S from './p-sales.js';
 import * as Q from './p-quote.js';
 import * as O from './p-ops.js';
@@ -79,7 +79,7 @@ function LeadCard({ id, user }) {
     return html`<div><div class="lcardm card"><div class="row gap"><${Badge} s=${L.stage}/>${L.priority === 'hot' && html`<${Badge} s="hot">Hot 🔥<//>`}</div>
       <h2>${L.need || L.name}</h2><p class="muted">${L.name}${L.company ? ' · ' + L.company : ''}${L.city ? ' · ' + L.city : ''} · ${inr(L.value)}</p>
       <div class="b3"><a class="btn b-ghost" href=${'tel:+' + L.phone} onClick=${() => api(`leads/${id}/activity`, { body: { type: 'call', body: 'Called from app', close_followups: true } })}><${Ic} n="phone" s=${16}/> Call</a>
-        <a class="btn b-wa" target="_blank" href=${waLink(L.phone, `Namaste ${L.name} ji, ${user.name} from IT Paradise.`)} onClick=${() => api(`leads/${id}/activity`, { body: { type: 'whatsapp', body: 'WhatsApp from app' } })}><${Ic} n="wa" s=${16}/> WA</a>
+        <a class="btn b-wa" target="_blank" href=${waLink(L.phone, leadReply(L))} onClick=${() => api(`leads/${id}/activity`, { body: { type: 'whatsapp', body: 'WhatsApp from app' } })}><${Ic} n="wa" s=${16}/> WA</a>
         <button class="btn b-navy" onClick=${async () => { await run(() => api(`leads/${id}/activity`, { body: { type: 'visit', body: 'Site visit (app)', close_followups: true } }), 'Visit logged'); q.reload(); }}><${Ic} n="pin" s=${16}/> Visit</button></div>
       ${qt && html`<a class="mrow" href=${'#/quote/' + qt.id}><span class="mic"><${Ic} n="doc" s=${18}/></span><div><b>${qt.number} ${qt.opened_count ? 'opened ' + qt.opened_count + '×' : ''}</b><small>${inr(qt.total)} · ${dt(qt.created_at)}</small></div></a>`}
       ${nf && html`<div class="mrow"><span class="mic"><${Ic} n="cal" s=${18}/></span><div><b>Next: ${dt(nf.due_at, 1)}</b><small>${nf.note || nf.type}</small></div></div>`}

@@ -34,6 +34,26 @@ export function openExternal(url) {
   if (native() && B && /^https?:/.test(url)) return B.open({ url });
   window.open(url, '_blank');
 }
+// Share a PDF as a real file (WhatsApp etc.). Android app: native share sheet; phone browsers: Web Share.
+// Returns false when the device can't share files (desktop) so the caller can fall back.
+export async function sharePdf(path, filename, text) {
+  try {
+    const r = await fetch(path, { headers: { Authorization: 'Bearer ' + auth.token } });
+    if (!r.ok) return false;
+    const blob = await r.blob();
+    const P = window.Capacitor && window.Capacitor.Plugins;
+    if (native() && P && P.Share && P.Filesystem) {
+      const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(blob); });
+      const w = await P.Filesystem.writeFile({ path: filename, data: b64, directory: 'CACHE' });
+      await P.Share.share({ title: filename, text, files: [w.uri], dialogTitle: 'Send quotation' });
+      return true;
+    }
+    const file = new File([blob], filename, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text }); return true; }
+  } catch (e) { if (e && (e.name === 'AbortError' || /cancel/i.test(e.message || ''))) return true; }
+  return false;
+}
+export function downloadBlob(blob, name) { const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 export async function openFile(path, name) {
   if (native()) { const { t } = await api('auth/file-token'); return openExternal(location.origin + path + (path.includes('?') ? '&' : '?') + 't=' + t); }
   const r = await fetch(path, { headers: { Authorization: 'Bearer ' + auth.token } });
@@ -73,6 +93,8 @@ export const tm = (d) => d ? new Date(d).toLocaleTimeString('en-IN', { hour: 'nu
 export const ago = (d) => { const s = (Date.now() - new Date(d)) / 1000; if (s < 60) return 'now'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h'; return Math.floor(s / 86400) + 'd'; };
 export const initials = (n) => String(n || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
 export const localInput = (d) => { const x = d ? new Date(d) : new Date(); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
+// First reply to a new lead (WhatsApp)
+export const leadReply = (L) => `We have received your requirement about “${(L && (L.need || L.category_name || L.category)) || 'your enquiry'}”.\nWe will get back to you shortly.\nThanks for your interest.\n\nThanks\nTeam IT PARADISE`;
 export const waLink = (phone, text) => `https://wa.me/${String(phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}${text ? '?text=' + encodeURIComponent(text) : ''}`;
 
 export const STAGES = [['new', 'New'], ['contacted', 'Contacted'], ['demo', 'Demo / visit'], ['quotation', 'Quotation'], ['negotiation', 'Negotiation'], ['won', 'Won'], ['lost', 'Lost']];

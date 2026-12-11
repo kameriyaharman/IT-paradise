@@ -100,8 +100,16 @@ async function sendQuotation(id, user, channel = 'whatsapp') {
     const { sendEmail } = require('./notify');
     r = await sendEmail(c && c.email, `Quotation ${qt.number} — ${s.company_name || 'IT Paradise'}`, `Dear ${c ? c.name : 'Customer'},\n\nPlease find your quotation ${qt.number} for ${inr(qt.total)} here:\n${url}\n\nRegards,\n${user.name}\n${s.company_name || 'IT Paradise'}`);
   } else {
-    r = await sendWhatsApp(c && c.phone, s.wa_tpl_quote ? { template: s.wa_tpl_quote, params: [c.name, qt.number, inr(qt.total), url] }
-      : { text: `Namaste ${c ? c.name : ''} ji 🙏\nAapka quotation ${qt.number} (${inr(qt.total)}) yahan dekhein: ${url}\n— ${user.name}, ${s.company_name || 'IT Paradise'}` }, { leadId: qt.lead_id, userId: user.id });
+    const text = `Namaste ${c ? c.name : ''} ji 🙏\nAapka quotation ${qt.number} (${inr(qt.total)}) PDF attached hai.\nOnline dekhein: ${url}\n— ${user.name}, ${s.company_name || 'IT Paradise'}`;
+    const filename = `Quotation ${qt.number}${c && c.name ? ' - ' + c.name : ''}.pdf`.replace(/[\\/:*?"<>|]/g, ' ');
+    if (s.wa_tpl_quote) {
+      r = await sendWhatsApp(c && c.phone, { template: s.wa_tpl_quote, params: [c.name, qt.number, inr(qt.total), url] }, { leadId: qt.lead_id, userId: user.id });
+      if (r.ok) await sendWhatsApp(c && c.phone, { document: url, filename, caption: `Quotation ${qt.number}` }, { leadId: qt.lead_id, userId: user.id }).catch(() => {});
+    } else {
+      // Official API: the PDF itself goes as a WhatsApp document with the message as caption
+      r = await sendWhatsApp(c && c.phone, { document: url, filename, caption: text }, { leadId: qt.lead_id, userId: user.id });
+    }
+    r.text = text; r.filename = filename; r.phone = c && c.phone;
   }
   await q(`UPDATE quotations SET status=CASE WHEN status IN ('draft','approved') THEN 'sent' ELSE status END WHERE id=$1`, [id]);
   if (qt.lead_id) await addActivity(qt.lead_id, 'quote', `Quotation ${qt.number} sent on ${channel}`, user.id);
