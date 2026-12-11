@@ -1,6 +1,6 @@
 # IT Paradise — API & Webhook reference
 
-Base URL: your server (e.g. `https://web-production-2c508107.up.railway.app`). JSON in / JSON out.
+Base URL: your server (e.g. `https://itparadise.in`). JSON in / JSON out.
 
 ## Auth
 `POST /api/auth/login` `{email, password, role?}` → `{token, user}` · send `Authorization: Bearer <token>` on every call. Token valid 30 days.

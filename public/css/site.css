@@ -422,3 +422,4 @@ html,body{overflow-x:hidden}
 .zb-tools{position:absolute;bottom:38px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:2}.zb-tools button{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:20px;min-width:44px;height:36px;font-size:16px;cursor:pointer;padding:0 12px}
 @media(max-width:600px){.pact .btn-primary .ic{display:none}.pact .btn-primary{font-size:12.5px;padding:8px 4px;justify-content:center}.bslider{margin-left:16px;margin-right:16px}}
 .xlinks{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.ftr-bot{flex-wrap:wrap;gap:8px 20px}.ftr-dev{opacity:.85}.ftr-dev a{color:#7CC8F2;font-weight:600}
