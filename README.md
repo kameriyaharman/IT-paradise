@@ -36,8 +36,10 @@ Schema is created/migrated automatically on start (`src/schema.sql`, idempotent)
 ## Environment variables
 | Var | Purpose |
 |---|---|
-| `DATABASE_URL` | PostgreSQL connection string |
-| `JWT_SECRET` | Login token signing secret (long random string) |
+| `DATABASE_URL` | External PostgreSQL connection string. **Leave unset to use the built-in embedded PostgreSQL (PGlite)** — the whole app then runs on one host (e.g. Hostinger Node.js web app) with no separate database server |
+| `DATA_DIR` | Embedded mode only: folder for the database files + generated secret. Default `~/itparadise-data` (outside the deploy folder, so redeploys keep the data) |
+| `IMPORT_DATABASE_URL` | Embedded mode only: one-time copy of all data from an existing PostgreSQL on first start. Skipped once imported; remove it afterwards |
+| `JWT_SECRET` | Login token signing secret. Optional: if unset, a random one is generated and stored in `DATA_DIR` |
 | `PUBLIC_URL` | Public base URL used in WhatsApp links |
 | `SEED_DEMO=0` | Skip demo CRM data on first run |
 | `DEFAULT_PASSWORD` | Initial password for seeded users |

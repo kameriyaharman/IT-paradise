@@ -1,8 +1,18 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { one, q } = require('./db');
+const { one, q, DATA_DIR } = require('./db');
 
-const SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
+// JWT_SECRET from env if given; otherwise a random secret generated once and kept in the data folder.
+function loadSecret() {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  const fs = require('fs'); const path = require('path');
+  const f = path.join(DATA_DIR, 'jwt.secret');
+  try { const s = fs.readFileSync(f, 'utf8').trim(); if (s) return s; } catch (e) {}
+  const s = require('crypto').randomBytes(48).toString('hex');
+  try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(f, s, { mode: 0o600, flag: 'wx' }); return s; }
+  catch (e) { try { return fs.readFileSync(f, 'utf8').trim() || s; } catch (e2) { return s; } }
+}
+const SECRET = loadSecret();
 
 function sign(user) {
   return jwt.sign({ id: user.id, role: user.role, name: user.name }, SECRET, { expiresIn: '30d' });
