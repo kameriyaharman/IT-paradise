@@ -206,6 +206,15 @@ r.put('/dealers/:id', h(async (req, res) => {
   await audit(req, 'update', 'dealer', cur.id, { status: d.status });
   res.json(u);
 }));
+r.delete('/dealers/:id', h(async (req, res) => {
+  const cur = await one('SELECT id, firm FROM dealers WHERE id=$1', [req.params.id]);
+  if (!cur) return res.status(404).json({ error: 'Not found' });
+  await q('UPDATE orders SET dealer_id=NULL WHERE dealer_id=$1', [cur.id]);
+  await q('UPDATE quotations SET dealer_id=NULL WHERE dealer_id=$1', [cur.id]);
+  await q('DELETE FROM dealers WHERE id=$1', [cur.id]);
+  await audit(req, 'delete', 'dealer', cur.id, { firm: cur.firm });
+  res.json({ ok: true });
+}));
 r.post('/dealers', h(async (req, res) => {
   const d = req.body; if (!d.firm || !d.email || !d.password) return res.status(400).json({ error: 'Firm, email and password required' });
   res.json(await one(`INSERT INTO dealers(firm,name,phone,email,password_hash,gstin,city,address,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending') RETURNING id`,

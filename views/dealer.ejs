@@ -3,7 +3,9 @@
   <nav class="crumbs"><a href="/">Home</a> <%- icon('right', 12) %> <span>Dealer dashboard</span></nav>
   <div class="list-head"><div><div class="eyebrow">DEALER DASHBOARD</div><h1 class="h1"><%= me.firm %></h1><p class="muted"><%= [me.name, me.city, me.gstin && 'GSTIN ' + me.gstin].filter(Boolean).join(' · ') %></p></div>
     <div class="list-tools"><% if (!me.pending) { %><a class="btn btn-sm btn-primary" href="/categories"><%- icon('cart', 14) %> Shop products</a><a class="btn btn-sm btn-outline" href="/catalogue/all.pdf" target="_blank"><%- icon('download', 14) %> Dealer catalogue</a><% } %><a class="btn btn-sm btn-navy" href="/dealer/logout">Logout</a></div></div>
-  <% if (me.pending) { %>
+  <% if (me.pending && (me.status === 'rejected' || me.status === 'blocked')) { %>
+  <div class="card pad-l center"><%- icon('clock', 36) %><h3>Dealer account not active</h3><p class="muted">Your dealer registration is not approved at the moment. Please contact us on WhatsApp for details. You can still browse retail prices.</p><a class="btn btn-wa" href="https://wa.me/<%= waNum %>" target="_blank" rel="noopener"><%- icon('wa', 16) %> Contact on WhatsApp</a></div>
+  <% } else if (me.pending) { %>
   <div class="card pad-l center"><%- icon('clock', 36) %><h3>Registration received — waiting for approval</h3><p class="muted">Our team will verify your details and approve your dealer account shortly. You will receive a WhatsApp message once approved. Till then you can browse retail prices.</p><a class="btn btn-wa" href="https://wa.me/<%= waNum %>?text=<%= encodeURIComponent('Hi, please approve my dealer account: ' + me.firm) %>" target="_blank"><%- icon('wa', 16) %> Message us</a></div>
   <% } else { %>
   <% if (placed) { %><div class="okbar"><%- icon('check', 18) %> Order <b><%= placed %></b> placed successfully. Our team will confirm it shortly.</div><% } %>

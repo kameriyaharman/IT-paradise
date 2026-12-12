@@ -400,3 +400,6 @@ CREATE TABLE IF NOT EXISTS leaves (
 -- v3.3 multiple websites connected to the CRM
 CREATE TABLE IF NOT EXISTS connected_sites (id SERIAL PRIMARY KEY, name TEXT NOT NULL, domain TEXT, api_key TEXT UNIQUE NOT NULL, active BOOLEAN DEFAULT TRUE, thank_you_url TEXT, last_lead_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now());
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS site_key_id INT;
+-- dealers can be rejected
+ALTER TABLE dealers DROP CONSTRAINT IF EXISTS dealers_status_check;
+ALTER TABLE dealers ADD CONSTRAINT dealers_status_check CHECK (status IN ('pending','approved','rejected','blocked'));
