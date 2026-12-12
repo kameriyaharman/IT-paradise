@@ -24,7 +24,7 @@ function computeTotals(items, discount = 0) {
   return { subtotal: round(sub), discount: round(disc), gst: round(gst), total: Math.round(sub - disc + gst), margin: round(sub - disc - cost) };
 }
 
-async function saveQuotation(data, user) {
+async function saveQuotationCore(data, user) {
   const s = await getSettings();
   const items = (data.items || []).filter(i => i.description || i.product_id);
   const nonGst = data.doc_type === 'bill_of_supply';
@@ -88,17 +88,44 @@ async function saveQuotation(data, user) {
   });
 }
 
+async function saveQuotation(data, user) {
+  const qt = await saveQuotationCore(data, user);
+  if (qt && Array.isArray(data.attachments)) {
+    const att = data.attachments.filter(a => a && +a.media_id).slice(0, 20).map(a => ({ media_id: +a.media_id, name: String(a.name || 'Attachment').slice(0, 120), kind: a.kind || 'file' }));
+    await q('UPDATE quotations SET attachments=$2 WHERE id=$1', [qt.id, JSON.stringify(att)]); qt.attachments = att;
+  }
+  return qt;
+}
+
+async function quoteAttachments(qt, base) {
+  const list = Array.isArray(qt.attachments) ? qt.attachments : [];
+  const out = [];
+  for (const a of list) {
+    const m = await one('SELECT id, filename, mime FROM media WHERE id=$1', [a.media_id]); if (!m) continue;
+    const ext = (m.filename.match(/\.[a-z0-9]{2,5}$/i) || [''])[0] || (m.mime === 'application/pdf' ? '.pdf' : m.mime.startsWith('image/') ? '.' + m.mime.split('/')[1] : '');
+    const nm = String(a.name || m.filename).replace(/[\\/:*?"<>|]/g, ' ').trim();
+    out.push({ media_id: m.id, name: a.name || m.filename, filename: /\.[a-z0-9]{2,5}$/i.test(nm) ? nm : nm + ext, mime: m.mime, image: m.mime.startsWith('image/'), url: `${base}/media/${m.id}` });
+  }
+  return out;
+}
 async function sendQuotation(id, user, channel = 'whatsapp') {
   const qt = await one('SELECT * FROM quotations WHERE id=$1', [id]);
   if (!qt) throw new Error('Not found');
   if (qt.status === 'pending_approval') throw new Error('Waiting for owner approval');
   const c = await one('SELECT * FROM customers WHERE id=$1', [qt.customer_id]);
-  const url = `${await baseUrl()}/q/${qt.token}`;
+  const base = await baseUrl();
+  const url = `${base}/q/${qt.token}`;
   let r = { ok: false };
   const s = await getSettings();
+  const att = await quoteAttachments(qt, base);
   if (channel === 'email') {
     const { sendEmail } = require('./notify');
-    r = await sendEmail(c && c.email, `Quotation ${qt.number} — ${s.company_name || 'IT Paradise'}`, `Dear ${c ? c.name : 'Customer'},\n\nPlease find your quotation ${qt.number} for ${inr(qt.total)} here:\n${url}\n\nRegards,\n${user.name}\n${s.company_name || 'IT Paradise'}`);
+    const files = [];
+    for (const a of att) { const m = await one('SELECT filename, mime, data FROM media WHERE id=$1', [a.media_id]); if (m) files.push({ filename: a.filename, content: m.data, contentType: m.mime }); }
+    const pdfMod = require('./pdf');
+    const qpdf = await pdfMod.toBuffer(pdfMod.quotationPdf, qt.id).catch(() => null);
+    if (qpdf) files.unshift({ filename: `Quotation ${qt.number}.pdf`, content: qpdf, contentType: 'application/pdf' });
+    r = await sendEmail(c && c.email, `Quotation ${qt.number} — ${s.company_name || 'IT Paradise'}`, `Dear ${c ? c.name : 'Customer'},\n\nPlease find attached our quotation ${qt.number} for ${inr(qt.total)}${att.length ? ' along with ' + att.map(a => a.name).join(', ') : ''}.\nYou can also view it online: ${url}\n\nRegards,\n${user.name}\n${s.company_name || 'IT Paradise'}`, files);
   } else {
     const text = `Namaste ${c ? c.name : ''} ji 🙏\nAapka quotation ${qt.number} (${inr(qt.total)}) PDF attached hai.\nOnline dekhein: ${url}\n— ${user.name}, ${s.company_name || 'IT Paradise'}`;
     const filename = `Quotation ${qt.number}${c && c.name ? ' - ' + c.name : ''}.pdf`.replace(/[\\/:*?"<>|]/g, ' ');
@@ -109,7 +136,10 @@ async function sendQuotation(id, user, channel = 'whatsapp') {
       // Official API: the PDF itself goes as a WhatsApp document with the message as caption
       r = await sendWhatsApp(c && c.phone, { document: url, filename, caption: text }, { leadId: qt.lead_id, userId: user.id });
     }
-    r.text = text; r.filename = filename; r.phone = c && c.phone;
+    if (r.ok) for (const a of att) await sendWhatsApp(c && c.phone, a.image ? { image: a.url, caption: a.name } : { document: a.url, filename: a.filename, caption: a.name }, { leadId: qt.lead_id, userId: user.id }).catch(() => {});
+    if (!r.ok && r.waLink && att.length) r.waLink = r.waLink + encodeURIComponent('\n\nAttachments:\n' + att.map(a => `• ${a.name}: ${a.url}`).join('\n'));
+    r.text = text + (att.length ? '\n\nAttachments: ' + att.map(a => a.name).join(', ') : ''); r.filename = filename; r.phone = c && c.phone;
+    r.attachments = att.map(a => ({ path: `/media/${a.media_id}`, name: a.filename, mime: a.mime }));
   }
   await q(`UPDATE quotations SET status=CASE WHEN status IN ('draft','approved') THEN 'sent' ELSE status END WHERE id=$1`, [id]);
   if (qt.lead_id) await addActivity(qt.lead_id, 'quote', `Quotation ${qt.number} sent on ${channel}`, user.id);

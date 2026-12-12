@@ -11,6 +11,7 @@
       <div class="pkg-btns"><button class="btn btn-primary btn-sm" data-open="enquiry" data-need="1" data-needval="<%= sector.name %>: <%= k.t %>" data-form="Solution — <%= sector.name %>"><%- icon('chat', 14) %> Enquire</button>
       <a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="https://wa.me/<%= waNum %>?text=<%= encodeURIComponent('Hi, I need ' + k.t + ' for ' + sector.name) %>"><%- icon('wa', 14) %> WhatsApp</a></div></article>
   <% }) %></div>
+  <% if (products && products.length) { %><section class="sec-sm"><h2 class="h3">Recommended products for <%= sector.name %></h2><div class="grid5"><% products.forEach(x => { %><%- include('partials/card', { p: x }) %><% }) %></div></section><% } %>
   <section class="assess card">
     <div><div class="eyebrow">FREE <%= sector.slug === 'schools' ? 'CAMPUS' : 'SITE' %> ASSESSMENT</div><h2 class="h2">Get a complete <%= sector.slug === 'schools' ? 'school' : sector.name.toLowerCase().split(' ')[0] %> package quote</h2><p class="muted">One partner, one support desk — we visit, plan and quote the complete setup.</p></div>
     <form class="qform" data-api="/api/public/enquiry">

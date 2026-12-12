@@ -36,20 +36,25 @@ export function openExternal(url) {
 }
 // Share a PDF as a real file (WhatsApp etc.). Android app: native share sheet; phone browsers: Web Share.
 // Returns false when the device can't share files (desktop) so the caller can fall back.
-export async function sharePdf(path, filename, text) {
+export async function sharePdf(path, filename, text, extra = []) {
   try {
     const r = await fetch(path, { headers: { Authorization: 'Bearer ' + auth.token } });
     if (!r.ok) return false;
-    const blob = await r.blob();
+    const all = [{ blob: await r.blob(), name: filename, mime: 'application/pdf' }];
+    for (const x of extra) { try { const xr = await fetch(x.path); if (xr.ok) all.push({ blob: await xr.blob(), name: x.name, mime: x.mime }); } catch (e) { /* skip */ } }
     const P = window.Capacitor && window.Capacitor.Plugins;
     if (native() && P && P.Share && P.Filesystem) {
-      const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(blob); });
-      const w = await P.Filesystem.writeFile({ path: filename, data: b64, directory: 'CACHE' });
-      await P.Share.share({ title: filename, text, files: [w.uri], dialogTitle: 'Send quotation' });
+      const uris = [];
+      for (const f of all) {
+        const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(f.blob); });
+        const w = await P.Filesystem.writeFile({ path: f.name, data: b64, directory: 'CACHE' }); uris.push(w.uri);
+      }
+      await P.Share.share({ title: filename, text, files: uris, dialogTitle: 'Send quotation' });
       return true;
     }
-    const file = new File([blob], filename, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text }); return true; }
+    const files = all.map(f => new File([f.blob], f.name, { type: f.mime || f.blob.type }));
+    if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files, text }); return true; }
+    if (files.length > 1 && navigator.canShare && navigator.canShare({ files: [files[0]] })) { await navigator.share({ files: [files[0]], text }); return true; }
   } catch (e) { if (e && (e.name === 'AbortError' || /cancel/i.test(e.message || ''))) return true; }
   return false;
 }
@@ -135,6 +140,74 @@ export function toast(msg, kind = 'ok') {
   setTimeout(() => d.classList.add('out'), 2600); setTimeout(() => d.remove(), 3000);
 }
 export const run = async (fn, okMsg) => { try { const r = await fn(); if (okMsg) toast(okMsg); return r; } catch (e) { toast(e.message, 'err'); throw e; } };
+
+
+// ---- live alerts: popup + sound + phone/desktop notification for every new CRM notification ----
+const b64u = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+export const pushSupported = () => !native() && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+export async function pushStatus() {
+  if (native()) { const P = window.Capacitor && window.Capacitor.Plugins; if (!P || !P.LocalNotifications) return 'old-app'; try { const r = await P.LocalNotifications.checkPermissions(); return r.display === 'granted' ? 'on' : 'off'; } catch (e) { return 'off'; } }
+  if (!pushSupported()) return 'unsupported';
+  if (Notification.permission === 'denied') return 'blocked';
+  try { const reg = await navigator.serviceWorker.getRegistration('/'); const sub = reg && await reg.pushManager.getSubscription(); return sub && Notification.permission === 'granted' ? 'on' : 'off'; } catch (e) { return 'off'; }
+}
+export async function enablePush() {
+  if (native()) { const P = window.Capacitor.Plugins; if (!P.LocalNotifications) throw new Error('Please install the latest app (Download app)'); const r = await P.LocalNotifications.requestPermissions(); if (r.display !== 'granted') throw new Error('Notifications not allowed in phone settings'); return true; }
+  if (!pushSupported()) throw new Error('This browser does not support notifications. On iPhone: open in Safari › Share › Add to Home Screen, then open from there.');
+  const perm = await Notification.requestPermission(); if (perm !== 'granted') throw new Error('Notifications were not allowed. Allow them from the lock icon in the address bar.');
+  const reg = await navigator.serviceWorker.register('/push-sw.js', { scope: '/' }); await navigator.serviceWorker.ready;
+  const { key } = await api('push/key'); if (!key) throw new Error('Push not available on server');
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+  await api('push/subscribe', { body: { subscription: sub.toJSON() } });
+  return true;
+}
+let actx = null;
+function beep() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination); o.type = 'sine'; o.frequency.value = 880; g.gain.setValueAtTime(0.0001, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.25, actx.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.35); o.start(); o.stop(actx.currentTime + 0.4); } catch (e) { /* no sound */ } }
+function popup(n, onOpen) {
+  let box = document.getElementById('alerts'); if (!box) { box = document.createElement('div'); box.id = 'alerts'; document.body.appendChild(box); }
+  const d = document.createElement('a'); d.className = 'alert-card'; d.href = '#';
+  d.innerHTML = '<i>🔔</i><span><b></b><small></small></span><button aria-label="Close">×</button>';
+  d.querySelector('b').textContent = n.title; d.querySelector('small').textContent = n.body || '';
+  d.onclick = (e) => { e.preventDefault(); if (e.target.tagName !== 'BUTTON') onOpen(n); d.remove(); };
+  box.prepend(d); while (box.children.length > 4) box.lastChild.remove();
+  setTimeout(() => { d.classList.add('out'); setTimeout(() => d.remove(), 400); }, 9000);
+}
+const openLink = (n) => { const l = (n.link || '/crm#/'); const inApp = location.pathname.startsWith('/app'); if (l.startsWith('/admin')) { location.href = l; return; } location.hash = l.replace(/^\/(crm|app)/, '').replace(/^#?/, '#') || '#/'; if (inApp && l.startsWith('/crm')) location.hash = '#/'; };
+let nativeHooked = false;
+export function useAlerts(setUnread) {
+  useEffect(() => {
+    const KEY = 'itp_last_notif_' + ((auth.user && auth.user.id) || '');
+    let last = +(localStorage.getItem(KEY) || 0); let first = !last;
+    const P = native() && window.Capacitor && window.Capacitor.Plugins;
+    if (P && P.LocalNotifications && !nativeHooked) { nativeHooked = true; P.LocalNotifications.addListener('localNotificationActionPerformed', (a) => openLink({ link: a.notification.extra && a.notification.extra.link })); P.LocalNotifications.checkPermissions().then(r => { if (r.display !== 'granted') P.LocalNotifications.requestPermissions(); }).catch(() => {}); }
+    const tick = async () => {
+      try {
+        const d = await api('notifications'); setUnread && setUnread(d.unread);
+        const fresh = d.items.filter(n => n.id > last && !n.read).reverse();
+        if (d.items.length) { last = Math.max(last, d.items[0].id); localStorage.setItem(KEY, last); }
+        if (first) { first = false; return; } // don't replay old ones on first load
+        if (!fresh.length) return;
+        beep();
+        for (const n of fresh.slice(-3)) {
+          if (!document.hidden) popup(n, openLink);
+          if (P && P.LocalNotifications) P.LocalNotifications.schedule({ notifications: [{ id: n.id % 2147483647, title: n.title, body: n.body || '', extra: { link: n.link } }] }).catch(() => {});
+          else if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && !(await pushStatus().then(s => s === 'on'))) new Notification(n.title, { body: n.body || '' });
+        }
+      } catch (e) { /* offline */ }
+    };
+    tick(); const t = setInterval(tick, 20000);
+    const vis = () => { if (!document.hidden) tick(); }; document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+}
+export function PushToggle() {
+  const [st, setSt] = useState(null);
+  useEffect(() => { pushStatus().then(setSt); }, []);
+  if (!st || st === 'unsupported') return null;
+  if (st === 'on') return html`<div class="push-row on"><span>🔔 Notifications on this device: <b>ON</b></span><button class="btn b-ghost sm" onClick=${async () => { await api('push/test', { body: {} }); toast('Test sent — check your notifications'); }}>Send test</button></div>`;
+  return html`<div class="push-row"><span>${st === 'blocked' ? 'Notifications are blocked in this browser — allow them from the lock icon in the address bar.' : st === 'old-app' ? 'Install the latest app to get phone notifications.' : 'Get a pop-up on this device for new leads, tickets & status changes.'}</span>${st === 'off' && html`<button class="btn sm" onClick=${async () => { try { await enablePush(); setSt('on'); toast('Notifications turned on ✓'); api('push/test', { body: {} }); } catch (e) { toast(e.message, 'err'); } }}>Turn on</button>`}${st === 'old-app' && html`<a class="btn sm" href="/download/app">Download app</a>`}</div>`;
+}
 
 // ---- components ----
 export const Spinner = () => html`<div class="spin"><span></span></div>`;

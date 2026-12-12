@@ -48,6 +48,7 @@ app.get('/health', (req, res) => {
   if (d.EMBEDDED) { try { since = require('fs').statSync(path.join(d.DATA_DIR, 'pgdata', 'PG_VERSION')).mtime; } catch (e) {} }
   res.json({ ok: true, build: BUILD, db: d.EMBEDDED ? 'embedded' : 'external', db_since: since });
 });
+app.get('/push-sw.js', (req, res) => { res.setHeader('Service-Worker-Allowed', '/'); res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public/push-sw.js')); });
 app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '7d', setHeaders: (res, f) => { if (/[\\/]crm[\\/]/.test(f)) res.setHeader('Cache-Control', 'no-cache'); } }));
 app.use('/vendor/preact', express.static(path.join(__dirname, 'node_modules/preact/dist'), { maxAge: '30d' }));
 app.use('/vendor/hooks', express.static(path.join(__dirname, 'node_modules/preact/hooks/dist'), { maxAge: '30d' }));
@@ -109,13 +110,14 @@ app.use('/api/sites', connectRoutes.admin);
 app.use('/webhooks', require('./src/routes/webhooks'));
 app.use('/api/cms', require('./src/routes/cms'));
 app.use('/api/public', require('./src/routes/public'));
-app.use('/api', require('./src/routes/api'));
+const { watch, captureCreated } = require('./src/watch');
+app.use('/api', captureCreated, watch, require('./src/routes/api'));
 
 // CRM (desktop) and staff app (mobile) — same SPA, layout switches by path
 const spa = (req, res) => res.sendFile(path.join(__dirname, 'public/crm/index.html'));
 app.get(['/crm', '/crm/*splat', '/app', '/app/*splat', '/admin', '/admin/*splat'], spa);
 
-app.use('/', require('./src/routes/site'));
+app.use('/', require('./src/texts').middleware, require('./src/routes/site'));
 
 // Errors
 app.use((err, req, res, next) => {

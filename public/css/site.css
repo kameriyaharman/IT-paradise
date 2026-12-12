@@ -423,3 +423,11 @@ html,body{overflow-x:hidden}
 @media(max-width:600px){.pact .btn-primary .ic{display:none}.pact .btn-primary{font-size:12.5px;padding:8px 4px;justify-content:center}.bslider{margin-left:16px;margin-right:16px}}
 .xlinks{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
 .ftr-bot{flex-wrap:wrap;gap:8px 20px}.ftr-dev{opacity:.85}.ftr-dev a{color:#7CC8F2;font-weight:600}
+/* v3.4 logo types */
+.lg{display:flex;align-items:center;gap:10px}.lg-m{display:none}.lg-txt{display:flex;flex-direction:column;line-height:1.1}.lg-txt b{font-size:19px;letter-spacing:.01em}.lg-txt small{font-size:8.5px;letter-spacing:.18em;opacity:.75;margin-top:3px}
+.lg-txt.big b{font-size:24px;font-weight:800}.lg-txt.big small{font-size:9.5px}.lg-nameimg{height:calc(var(--logo-h,44px) * .7)!important;max-width:240px;object-fit:contain}
+.logo .lg-icon{height:var(--logo-h,44px);width:auto}
+@media(max-width:960px){.lg-d{display:none}.lg-m{display:flex}.lg-txt.big b{font-size:19px}.lg-nameimg{height:calc(var(--logo-hm,34px) * .75)!important}}
+.logo span.lg{flex-direction:row}.logo span.lg-m{display:none}@media(max-width:960px){.logo span.lg-d{display:none}.logo span.lg-m{display:flex}}
+.logo .lg-txt{display:flex!important;flex-direction:column!important;line-height:1.1}
+.hdr-cta{flex:none;white-space:nowrap}.hdr-in .search{min-width:150px;flex:1 1 150px}.qcart{flex:none}

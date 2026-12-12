@@ -38,6 +38,7 @@ async function sendWhatsApp(phone, opts, ctx = {}) {
   const s = await getSettings();
   let body = opts.text || opts.caption || (opts.template ? `[template:${opts.template}] ${(opts.params || []).join(' | ')}` : '');
   if (opts.document) body = `${opts.caption || ''}\n📎 ${opts.filename || 'document'}: ${opts.document}`.trim();
+  if (opts.image) body = `${opts.caption || ''}\n🖼 ${opts.image}`.trim();
   let status = 'not_configured', waId = null, error = null;
   if (s.wa_token && s.wa_phone_id) {
     try {
@@ -45,6 +46,8 @@ async function sendWhatsApp(phone, opts, ctx = {}) {
       if (opts.template) {
         payload = { messaging_product: 'whatsapp', to, type: 'template', template: { name: opts.template, language: { code: opts.lang || 'en' },
           components: opts.params && opts.params.length ? [{ type: 'body', parameters: opts.params.map(t => ({ type: 'text', text: String(t) })) }] : [] } };
+      } else if (opts.image) {
+        payload = { messaging_product: 'whatsapp', to, type: 'image', image: { link: opts.image, caption: opts.caption } };
       } else if (opts.document) {
         payload = { messaging_product: 'whatsapp', to, type: 'document', document: { link: opts.document, filename: opts.filename, caption: opts.caption } };
       } else {
@@ -83,7 +86,11 @@ async function sendEmail(to, subject, text, attachments) {
 
 async function notifyUser(userId, title, body, link) {
   if (!userId) return;
-  await q('INSERT INTO notifications(user_id,title,body,link) VALUES($1,$2,$3,$4)', [userId, title, body || '', link || '']);
+  // same alert for the same record twice within a few seconds (two code paths) → keep one
+  const dup = await one(`SELECT id FROM notifications WHERE user_id=$1 AND link=$2 AND created_at > now() - interval '15 seconds' LIMIT 1`, [userId, link || '']).catch(() => null);
+  if (dup && link) return;
+  const n = await one('INSERT INTO notifications(user_id,title,body,link) VALUES($1,$2,$3,$4) RETURNING id', [userId, title, body || '', link || '']);
+  require('./push').pushTo(userId, { id: n && n.id, title, body: body || '', link: link || '/crm#/' }).catch(() => {});
   // Optional: WhatsApp alert to staff member if enabled
   const s = await getSettings();
   if (s.staff_wa_alerts === '1') {

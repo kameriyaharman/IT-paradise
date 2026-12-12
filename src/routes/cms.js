@@ -20,10 +20,47 @@ r.post('/media', upload.array('files', 20), h(async (req, res) => {
   res.json({ ids });
 }));
 
+r.get('/texts', h(async (req, res) => { const T = require('../texts'); res.json({ groups: T.extract(), overrides: await T.overrides() }); }));
+r.put('/texts', h(async (req, res) => {
+  const map = {}; for (const [k, v] of Object.entries(req.body.overrides || {})) if (typeof v === 'string' && v.trim() !== '' && v !== k) map[k] = v;
+  await setSetting('site_texts', JSON.stringify(map)); await audit(req, 'update', 'site_texts', 'all', { count: Object.keys(map).length }); res.json({ ok: true, count: Object.keys(map).length });
+}));
+r.get('/menu-defaults', (req, res) => { const M = require('../menu'); res.json({ drops: M.DROP_DEFAULT, icons: M.MENU_ICONS }); });
 // Products
 r.get('/products', h(async (req, res) => res.json(await q(`SELECT p.*, c.name category, b.name brand FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN brands b ON b.id=p.brand_id ORDER BY p.id DESC`))));
-r.get('/products/:id', h(async (req, res) => res.json(await one('SELECT * FROM products WHERE id=$1', [req.params.id]))));
+r.get('/products/:id', h(async (req, res) => { const p = await one('SELECT * FROM products WHERE id=$1', [req.params.id]); if (p) p.maps = await q('SELECT kind, ref FROM product_maps WHERE product_id=$1 ORDER BY kind, ref', [p.id]); res.json(p); }));
+// Product ↔ category / solution sector / project mapping
+const mapRow = `p.id, p.name, p.sku, p.price, p.image_ids, p.published`;
+r.get('/maps', h(async (req, res) => {
+  const { kind, ref } = req.query; if (!kind || !ref) return res.status(400).json({ error: 'kind & ref required' });
+  const main = kind === 'category' ? await q(`SELECT ${mapRow} FROM products p WHERE p.category_id=$1 ORDER BY p.name`, [+ref]) : [];
+  const extra = await q(`SELECT ${mapRow}, pm.sort FROM product_maps pm JOIN products p ON p.id=pm.product_id WHERE pm.kind=$1 AND pm.ref=$2 ORDER BY pm.sort, p.name`, [kind, String(ref)]);
+  res.json({ main, extra });
+}));
+r.post('/maps', h(async (req, res) => {
+  const { kind, ref } = req.body; const ids = (req.body.product_ids || [req.body.product_id]).map(Number).filter(Boolean);
+  if (!['category', 'sector', 'project'].includes(kind) || !ref) return res.status(400).json({ error: 'Bad mapping' });
+  for (const id of ids) await q('INSERT INTO product_maps(product_id,kind,ref) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [id, kind, String(ref)]);
+  res.json({ ok: true, added: ids.length });
+}));
+r.post('/maps/remove', h(async (req, res) => { await q('DELETE FROM product_maps WHERE product_id=$1 AND kind=$2 AND ref=$3', [+req.body.product_id, req.body.kind, String(req.body.ref)]); res.json({ ok: true }); }));
+r.post('/maps/move', h(async (req, res) => { // make this category the product's main category
+  const pid = +req.body.product_id, cid = +req.body.ref; const cur = await one('SELECT category_id FROM products WHERE id=$1', [pid]);
+  await q('UPDATE products SET category_id=$2 WHERE id=$1', [pid, cid]);
+  await q(`DELETE FROM product_maps WHERE product_id=$1 AND kind='category' AND ref=$2`, [pid, String(cid)]);
+  if (cur && cur.category_id && cur.category_id !== cid) await q(`INSERT INTO product_maps(product_id,kind,ref) VALUES($1,'category',$2) ON CONFLICT DO NOTHING`, [pid, String(cur.category_id)]);
+  res.json({ ok: true });
+}));
 async function saveProduct(d, id) {
+  const p = await saveProductCore(d, id);
+  if (p && Array.isArray(d.maps)) {
+    await q('DELETE FROM product_maps WHERE product_id=$1', [p.id]);
+    for (const m of d.maps) if (m && ['category', 'sector', 'project'].includes(m.kind) && m.ref && !(m.kind === 'category' && +m.ref === +p.category_id))
+      await q('INSERT INTO product_maps(product_id,kind,ref) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [p.id, m.kind, String(m.ref)]);
+  }
+  return p;
+}
+async function saveProductCore(d, id) {
   const slug = slugify(d.slug || d.name);
   if (id && (!d.sku || !String(d.sku).trim())) { const cur = await one('SELECT sku FROM products WHERE id=$1', [id]); if (cur && cur.sku) d.sku = cur.sku; } // never lose an assigned SKU
   if (!d.sku || !String(d.sku).trim()) d.sku = await SKU.nextSku(d); // auto only when blank — never regenerated on edit
@@ -182,7 +219,7 @@ r.post('/logo-design', h(async (req, res) => {
   const svg = require('fs').readFileSync(file);
   let png = null; try { png = await require('sharp')(svg, { density: 300 }).resize(512, 512).png().toBuffer(); } catch (e) { }
   const m = await one('INSERT INTO media(filename,mime,data) VALUES($1,$2,$3) RETURNING id', [name + '.png', 'image/png', png || svg]);
-  await setSetting('logo_id', String(m.id)); await setSetting('logo_show_text', '1');
+  const cur = await getSettings(); await setSetting('logo_icon_id', String(m.id)); if (!cur.logo_id) await setSetting('logo_id', String(m.id)); await setSetting('logo_type', 'icon_name'); await setSetting('logo_show_text', '1');
   await audit(req, 'logo_design', 'settings', null, { name });
   res.json({ logo_id: m.id });
 }));

@@ -9,14 +9,16 @@ const { cataloguePdf } = require('../catalogue');
 const NAV_DEFAULT = [{ label: 'Home', url: '/', kind: 'link', on: true }, { label: 'Products', url: '/products', kind: 'products', on: true }, { label: 'Solutions', url: '/solutions', kind: 'solutions', on: true }, { label: 'Brands', url: '/brands', kind: 'brands', on: true }, { label: 'About Us', url: '/about', kind: 'about', on: true }, { label: 'Support', url: '/support', kind: 'support', on: true }, { label: 'Contact', url: '/contact', kind: 'link', on: true }];
 
 const r = express.Router();
+const projSlug = (pj) => String(pj.slug || pj.t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const DEFAULT_SECTIONS = [{ k: 'banners', on: true }, { k: 'categories', on: true }, { k: 'industries', on: true }, { k: 'best', on: true }, { k: 'testimonials', on: true }, { k: 'reviews', on: true }, { k: 'how', on: true }, { k: 'quote', on: true }];
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const inr = (n) => Number(n || 0).toLocaleString('en-IN');
 
 async function base(req) {
   const s = await getSettings();
-  const categories = await q(`SELECT c.*, (SELECT count(*) FROM products p WHERE p.category_id=c.id AND p.published)::int count FROM categories c ORDER BY sort`);
+  const categories = await q(`SELECT c.*, (SELECT count(*) FROM products p WHERE (p.category_id=c.id OR EXISTS(SELECT 1 FROM product_maps pm WHERE pm.product_id=p.id AND pm.kind='category' AND pm.ref=c.id::text)) AND p.published)::int count FROM categories c ORDER BY sort`);
   const sectors = await q('SELECT slug,name,icon,headline,packages FROM sectors ORDER BY sort');
+  const projCounts = Object.fromEntries((await q(`SELECT pm.ref, count(*)::int n FROM product_maps pm JOIN products p ON p.id=pm.product_id AND p.published WHERE pm.kind='project' GROUP BY pm.ref`)).map(x => [x.ref, x.n]));
   const J = (v, d) => { try { return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const wa = (s.phone_whatsapp || s.phone_sales || '').replace(/\D/g, '');
   const dealer = await D.getDealer(req);
@@ -26,13 +28,18 @@ async function base(req) {
   return {
     dealer: dealerOn ? dealer : null, dealerPending: dealer && dealer.pending ? dealer : null, dealerEnabled: s.dealer_enabled !== '0',
     priceOf: (p) => dealerOn && +p.dealer_price > 0 ? +p.dealer_price : +p.price,
-    nav: J(s.nav_menu, NAV_DEFAULT).filter(x => x.on !== false), brandsNav, pagesNav: pages,
+    nav: require('../menu').withDrops(J(s.nav_menu, NAV_DEFAULT).filter(x => x.on !== false), { dealerEnabled: s.dealer_enabled !== '0', dealer: dealerOn }), brandsNav, pagesNav: pages,
     layout: { header: s.layout_header || 'classic', width: s.layout_width || 'boxed', cols: s.layout_cols || '5', cards: s.layout_cards || 'shadow', radius: s.layout_radius || 'rounded', footer: s.layout_footer || 'dark', topbar: s.layout_topbar !== '0', catbar: s.layout_catbar !== '0' },
     logoH: +s.logo_height || 44, logoHm: +s.logo_height_mobile || 34,
     s, categories, sectors, art, icon, inr, path: req.path,
     theme: { primary: s.theme_primary || '#1E9BE0', secondary: s.theme_secondary || '#1373C9', navy: s.theme_navy || '#0B1F44', font: s.heading_font || 'Poppins', bodyFont: s.body_font || 'Poppins' },
     logoUrl: s.logo_id ? '/media/' + s.logo_id : '/static/img/logo.svg', logoText: s.logo_show_text !== '0',
-    homeSections: J(s.home_sections, DEFAULT_SECTIONS), projects: J(s.project_solutions, []),
+    logo: (() => { const full = s.logo_id ? '/media/' + s.logo_id : (s.logo_icon_id ? '/media/' + s.logo_icon_id : '/static/img/logo.svg'); const icon = s.logo_icon_id ? '/media/' + s.logo_icon_id : full;
+      const T = ['full', 'icon_name', 'icon', 'name']; const type = T.includes(s.logo_type) ? s.logo_type : (s.logo_show_text === '0' ? 'full' : 'icon_name');
+      const esc = (x) => String(x || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+      return { full, icon, nameImg: s.logo_name_id ? '/media/' + s.logo_name_id : null, type, mobile: T.includes(s.logo_type_mobile) ? s.logo_type_mobile : null, footer: T.includes(s.logo_type_footer) ? s.logo_type_footer : null,
+        name: esc(s.company_name || 'IT PARADISE'), tagline: esc(s.logo_tagline || 'TECHNOLOGY. INTEGRATED.') }; })(),
+    homeSections: J(s.home_sections, DEFAULT_SECTIONS), projects: J(s.project_solutions, []).map(pj => ({ ...pj, slug: projSlug(pj), nprod: projCounts[projSlug(pj)] || 0 })),
     waNum: wa.length === 10 ? '91' + wa : wa,
     canonical: (s.public_url || '') + req.path,
     img: (p, cls) => { if (!(p.image_ids && p.image_ids.length)) return art(p.art, cls); const i = p.image_ids[0]; const big = cls === 'big';
@@ -55,7 +62,7 @@ async function listing(req, res, cat, brand) {
   const b = await base(req);
   const w = ['p.published'], p = [];
   const add = (sql, v) => { p.push(v); w.push(sql.split('?').join('$' + p.length)); };
-  if (cat) add('p.category_id=?', cat.id);
+  if (cat) { p.push(cat.id); w.push(`(p.category_id=$${p.length} OR EXISTS(SELECT 1 FROM product_maps pm WHERE pm.product_id=p.id AND pm.kind='category' AND pm.ref=$${p.length}::text))`); }
   if (req.query.type) add('p.subtype=?', req.query.type);
   if (brand) add('p.brand_id=?', brand.id);
   else if (req.query.brand) add('p.brand_id=?', +req.query.brand);
@@ -67,9 +74,9 @@ async function listing(req, res, cat, brand) {
   const per = 12, page = Math.max(1, +req.query.page || 1);
   const total = (await one(`SELECT count(*)::int n FROM products p JOIN categories c ON c.id=p.category_id WHERE ${w.join(' AND ')}`, p)).n;
   const items = await q(`SELECT ${card} FROM products p JOIN categories c ON c.id=p.category_id WHERE ${w.join(' AND ')} ORDER BY ${sort} LIMIT ${per} OFFSET ${(page - 1) * per}`, p);
-  const brands = await q(`SELECT DISTINCT b.id, b.name FROM brands b JOIN products p ON p.brand_id=b.id ${cat ? 'WHERE p.category_id=' + cat.id : ''} ORDER BY b.name`);
+  const brands = await q(`SELECT DISTINCT b.id, b.name FROM brands b JOIN products p ON p.brand_id=b.id ${cat ? `WHERE (p.category_id=${+cat.id} OR EXISTS(SELECT 1 FROM product_maps pm WHERE pm.product_id=p.id AND pm.kind='category' AND pm.ref='${+cat.id}'))` : ''} ORDER BY b.name`);
   const title = cat ? `${cat.name} — ${cat.blurb} in Bhilwara | IT Paradise` : brand ? `${brand.name} products — supply & installation in Bhilwara | IT Paradise` : req.query.q ? `Search: ${req.query.q} | IT Paradise` : 'All products | IT Paradise Bhilwara';
-  const typeCounts = cat ? await q(`SELECT subtype, count(*)::int n FROM products WHERE published AND category_id=$1 GROUP BY subtype`, [cat.id]) : [];
+  const typeCounts = cat ? await q(`SELECT subtype, count(*)::int n FROM products p WHERE published AND (p.category_id=$1 OR EXISTS(SELECT 1 FROM product_maps pm WHERE pm.product_id=p.id AND pm.kind='category' AND pm.ref=$1::text)) GROUP BY subtype`, [cat.id]) : [];
   res.render('listing', { ...b, cat, brand: brand || null, typeCounts, items, total, page, pages: Math.ceil(total / per), brands, query: req.query, title, desc: cat ? `${cat.name}: ${cat.blurb}. Supply + installation available from IT Paradise, Bhilwara.` : 'Computers, CCTV, networking, attendance, UPS, printers and displays — supply + installation in Bhilwara.' });
 }
 r.get('/products', h((req, res) => listing(req, res, null)));
@@ -117,9 +124,17 @@ r.get('/solutions/:slug', h(async (req, res, next) => {
   const b = await base(req);
   const sector = await one('SELECT * FROM sectors WHERE slug=$1', [req.params.slug]);
   if (!sector) return next();
-  res.render('solution', { ...b, sector, title: `${sector.name} — ${sector.headline} | IT Paradise`, desc: sector.intro });
+  const products = await q(`SELECT ${card} FROM products p JOIN categories c ON c.id=p.category_id JOIN product_maps pm ON pm.product_id=p.id AND pm.kind='sector' AND pm.ref=$1 WHERE p.published ORDER BY pm.sort, p.best_seller DESC, p.name`, [String(sector.id)]);
+  res.render('solution', { ...b, sector, products, title: `${sector.name} — ${sector.headline} | IT Paradise`, desc: sector.intro });
 }));
 
+r.get('/projects/:slug', h(async (req, res, next) => {
+  const b = await base(req);
+  const pj = (b.projects || []).find(x => projSlug(x) === req.params.slug);
+  if (!pj) return next();
+  const products = await q(`SELECT ${card} FROM products p JOIN categories c ON c.id=p.category_id JOIN product_maps pm ON pm.product_id=p.id AND pm.kind='project' AND pm.ref=$1 WHERE p.published ORDER BY pm.sort, p.best_seller DESC, p.name`, [req.params.slug]);
+  res.render('project', { ...b, pj, products, title: `${pj.t} — Project solutions | IT Paradise`, desc: pj.d });
+}));
 r.get('/brands', h(async (req, res) => {
   const b = await base(req);
   const brands = await q(`SELECT b.*, (SELECT count(*) FROM products p WHERE p.brand_id=b.id AND p.published)::int count FROM brands b ORDER BY sort, name`);

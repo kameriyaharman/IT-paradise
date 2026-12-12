@@ -24,7 +24,7 @@
         <div class="lap-bezel"><i class="cam"></i>
           <div class="lap-screen">
             <div class="boot">
-              <img src="<%= logoUrl %>" width="56" height="56" alt="">
+              <img src="<%= logo.icon %>" width="56" height="56" alt="">
               <b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small>
               <div class="bootbar"><i></i></div>
             </div>
@@ -94,7 +94,7 @@
   <% }) %></div>
   <div class="proj-grid" data-pane="proj" hidden><% projects.forEach(pj => { %>
     <div class="proj-card"><div class="proj-img"><%- art(pj.art) %></div><b><%= pj.t %></b><p><%= pj.d %></p>
-      <div class="proj-btns"><button class="btn btn-primary btn-sm" data-open="enquiry" data-need="1" data-needval="Project: <%= pj.t %>" data-form="Project solution — <%= pj.t %>"><%- icon('quote', 14) %> Get Project Quote</button><% if (pj.link) { %><a class="btn btn-outline btn-sm" href="<%= pj.link %>">Products</a><% } %></div></div>
+      <div class="proj-btns"><button class="btn btn-primary btn-sm" data-open="enquiry" data-need="1" data-needval="Project: <%= pj.t %>" data-form="Project solution — <%= pj.t %>"><%- icon('quote', 14) %> Get Project Quote</button><% if (pj.nprod) { %><a class="btn btn-outline btn-sm" href="/projects/<%= pj.slug %>">Products (<%= pj.nprod %>)</a><% } else if (pj.link) { %><a class="btn btn-outline btn-sm" href="<%= pj.link %>">Products</a><% } %></div></div>
   <% }) %></div>
 </div></section>
 <% }, best: () => { %><section class="sec sec-tint" data-edit="/admin#/products" data-edit-label="Best sellers (★ on product)"><div class="wrap">

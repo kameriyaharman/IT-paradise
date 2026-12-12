@@ -1,0 +1,13 @@
+<%- include('partials/header') %>
+<section class="sol-hero"><div class="wrap">
+  <div class="eyebrow">PROJECT SOLUTIONS</div>
+  <h1 class="h1"><%= pj.t %></h1>
+  <p class="lead"><%= pj.d %></p>
+  <div class="pkg-btns"><button class="btn btn-primary" data-open="enquiry" data-need="1" data-needval="Project: <%= pj.t %>" data-form="Project solution — <%= pj.t %>"><%- icon('quote', 16) %> Get Project Quote</button>
+  <a class="btn btn-wa" target="_blank" rel="noopener" href="https://wa.me/<%= waNum %>?text=<%= encodeURIComponent('Hi, I need a quote for ' + pj.t) %>"><%- icon('wa', 16) %> WhatsApp</a></div>
+</div></section>
+<div class="wrap">
+  <% if (products.length) { %><section class="sec-sm"><h2 class="h3">Products for this project</h2><div class="grid6 plist cols-<%= layout.cols %>"><% products.forEach(x => { %><%- include('partials/card', { p: x }) %><% }) %></div></section>
+  <% } else { %><section class="sec-sm"><p class="muted">Products for this project will be listed soon. Ask us for a complete project quote.</p></section><% } %>
+</div>
+<%- include('partials/footer') %>

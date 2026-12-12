@@ -403,3 +403,10 @@ ALTER TABLE leads ADD COLUMN IF NOT EXISTS site_key_id INT;
 -- dealers can be rejected
 ALTER TABLE dealers DROP CONSTRAINT IF EXISTS dealers_status_check;
 ALTER TABLE dealers ADD CONSTRAINT dealers_status_check CHECK (status IN ('pending','approved','rejected','blocked'));
+-- v3.4 push notifications (browser / phone)
+CREATE TABLE IF NOT EXISTS push_subs (id SERIAL PRIMARY KEY, user_id INT REFERENCES users(id) ON DELETE CASCADE, endpoint TEXT UNIQUE NOT NULL, p256dh TEXT, auth TEXT, ua TEXT, created_at TIMESTAMPTZ DEFAULT now());
+-- quotation attachments (datasheets, product photos, brochures) sent along with the quotation
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS attachments JSONB DEFAULT '[]';
+-- products shown in more places: extra categories, solution sectors, projects
+CREATE TABLE IF NOT EXISTS product_maps (product_id INT REFERENCES products(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref TEXT NOT NULL, sort INT DEFAULT 0, PRIMARY KEY (product_id, kind, ref));
+CREATE INDEX IF NOT EXISTS product_maps_ref ON product_maps(kind, ref);

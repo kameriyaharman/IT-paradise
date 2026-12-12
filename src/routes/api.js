@@ -81,6 +81,14 @@ r.get('/notifications', h(async (req, res) => {
   res.json({ items: await q('SELECT * FROM notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 50', [req.user.id]),
     unread: +(await one('SELECT count(*) c FROM notifications WHERE user_id=$1 AND NOT read', [req.user.id])).c });
 }));
+r.get('/push/key', h(async (req, res) => { const k = await require('../push').keys(); res.json({ key: k ? k.pub : null }); }));
+r.post('/push/subscribe', h(async (req, res) => {
+  const sub = req.body.subscription || {}; if (!sub.endpoint || !sub.keys) return res.status(400).json({ error: 'Bad subscription' });
+  await q(`INSERT INTO push_subs(user_id,endpoint,p256dh,auth,ua) VALUES($1,$2,$3,$4,$5) ON CONFLICT(endpoint) DO UPDATE SET user_id=$1, p256dh=$3, auth=$4`, [req.user.id, sub.endpoint, sub.keys.p256dh, sub.keys.auth, String(req.get('user-agent') || '').slice(0, 200)]);
+  res.json({ ok: true });
+}));
+r.post('/push/unsubscribe', h(async (req, res) => { await q('DELETE FROM push_subs WHERE endpoint=$1', [req.body.endpoint || '']); res.json({ ok: true }); }));
+r.post('/push/test', h(async (req, res) => { await require('../notify').notifyUser(req.user.id, 'Test notification ✓', 'Notifications are working on this device', '/crm#/'); res.json({ ok: true }); }));
 r.post('/notifications/read', h(async (req, res) => { await q('UPDATE notifications SET read=true WHERE user_id=$1', [req.user.id]); res.json({ ok: true }); }));
 
 // ---------- Dashboard ----------
@@ -389,6 +397,28 @@ r.post('/quotations/:id/approve', OWNER, h(async (req, res) => {
   if (qt) require('../notify').notifyUser(qt.user_id, `Quotation ${qt.number} approved`, 'You can now send it to the customer', `/crm#/quotations/${qt.id}`);
   await audit(req, 'approve', 'quotation', req.params.id);
   res.json(qt || { error: 'Not pending' });
+}));
+const bigUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
+r.post('/files', OS, bigUpload.array('files', 10), h(async (req, res) => {
+  const out = [];
+  for (const f of req.files || []) {
+    if (!/^(application\/pdf|image\/|application\/(msword|vnd\.))/.test(f.mimetype)) continue;
+    const o = f.mimetype.startsWith('image/') ? await require('../media').optimise(f.buffer, f.mimetype) : { buf: f.buffer, mime: f.mimetype };
+    const m = await one('INSERT INTO media(filename,mime,data) VALUES($1,$2,$3) RETURNING id', [f.originalname, o.mime, o.buf]);
+    out.push({ media_id: m.id, name: f.originalname.replace(/\.[a-z0-9]{2,5}$/i, ''), kind: f.mimetype.startsWith('image/') ? 'image' : 'file' });
+  }
+  res.json(out);
+}));
+r.post('/quote-attach-suggest', OS, h(async (req, res) => {
+  const ids = (req.body.product_ids || []).map(Number).filter(Boolean);
+  if (!ids.length) return res.json([]);
+  const ps = await q('SELECT id, name, datasheet_id, image_ids FROM products WHERE id = ANY($1::int[])', [ids]);
+  const out = [];
+  for (const p of ps) {
+    if (p.datasheet_id) out.push({ media_id: p.datasheet_id, name: `${p.name} — Datasheet`, kind: 'datasheet' });
+    const img = (p.image_ids || [])[0]; if (img) out.push({ media_id: img, name: `${p.name} — Photo`, kind: 'image' });
+  }
+  res.json(out);
 }));
 r.post('/quotations/:id/send', OS, h(async (req, res) => { await quoteChecked(req, req.params.id); res.json(await W.sendQuotation(req.params.id, req.user, req.body.channel)); }));
 r.post('/quotations/:id/status', OS, h(async (req, res) => {

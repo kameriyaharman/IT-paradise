@@ -1,5 +1,5 @@
 // Staff mobile app (Android APK wraps this): role-based dashboards for Owner, Sales, Technician
-import { html, useState, useEffect, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, toast, run, Btn, Search, Empty, waLink, leadReply, auth, Scanner, STAGES, SOURCES, Modal, F, useForm, PolicyGate } from './ui.js';
+import { html, useState, useEffect, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, toast, run, Btn, Search, Empty, waLink, leadReply, auth, Scanner, STAGES, SOURCES, Modal, F, useForm, PolicyGate , useAlerts, PushToggle } from './ui.js';
 import * as S from './p-sales.js';
 import * as Q from './p-quote.js';
 import * as O from './p-ops.js';
@@ -13,7 +13,7 @@ const TABS = {
 
 function Header({ user, onLogout }) {
   const [n, setN] = useState(0);
-  useEffect(() => { const f = () => api('notifications').then(d => setN(d.unread)).catch(() => { }); f(); const t = setInterval(f, 30000); return () => clearInterval(t); }, []);
+  useAlerts(setN);
   return html`<header class="mtop"><a href="#/" class="mbrand"><img src="/logo" width="30"/><div><b>IT PARADISE</b><small>TECHNOLOGY. INTEGRATED.</small></div></a>
     <a class="icbtn bell" href="#/notifications" onClick=${() => setN(0)}><${Ic} n="bell"/>${n > 0 && html`<i>${n}</i>`}</a></header>`;
 }
@@ -128,7 +128,7 @@ function Me({ user, onLogout }) {
 }
 function Notifs() {
   const q = useApi('notifications'); useEffect(() => { api('notifications/read', { body: {} }); }, []);
-  return html`<div><h3 class="msec">Notifications</h3><${Load} q=${q}>${(d) => d.items.length ? d.items.map(n => html`<a class=${'mrow card' + (n.read ? '' : ' unread')} href=${(n.link || '').replace(/^\/(crm|app)/, '').replace('#/quotations/', '#/quote/') || '#/'}><div><b>${n.title}</b><small>${n.body}</small><small class="muted">${ago(n.created_at)}</small></div></a>`) : html`<${Empty}/>`}<//></div>`;
+  return html`<div><h3 class="msec">Notifications</h3><${PushToggle}/><${Load} q=${q}>${(d) => d.items.length ? d.items.map(n => html`<a class=${'mrow card' + (n.read ? '' : ' unread')} href=${(n.link || '').replace(/^\/(crm|app)/, '').replace('#/quotations/', '#/quote/') || '#/'}><div><b>${n.title}</b><small>${n.body}</small><small class="muted">${ago(n.created_at)}</small></div></a>`) : html`<${Empty}/>`}<//></div>`;
 }
 
 function Page({ route, user, onLogout }) {

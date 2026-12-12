@@ -1,7 +1,7 @@
 </main>
 <footer class="ftr" data-edit="/admin#/settings" data-edit-label="Footer & contact details"><div class="wrap ftr-grid">
   <div class="fcol-brand">
-    <a href="/" class="logo logo-light"><img src="<%= logoUrl %>" alt="" class="<%= logoText ? '' : 'logo-only' %>"><% if (logoText) { %><span><b><%= s.company_name || 'IT PARADISE' %></b><small><%= (s.logo_tagline || 'TECHNOLOGY. INTEGRATED.') %></small></span><% } %></a>
+    <a href="/" class="logo logo-light"><%- include('logo', { where: 'footer' }) %></a>
     <p>One partner for computing, security, networking, power and display — supplied, integrated and supported since 2006.</p>
   </div>
   <div><h4>Products</h4><% categories.forEach(c => { %><a href="/products/<%= c.slug %>"><%= c.name %></a><% }) %></div>

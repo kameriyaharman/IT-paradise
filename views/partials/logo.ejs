@@ -1,0 +1,9 @@
+<%
+  const L = logo; const where = locals.where || 'header';
+  const t1 = where === 'footer' ? (L.footer || L.type) : L.type; const t2 = where === 'footer' ? t1 : (L.mobile || t1);
+  const one = (t, cls) => {
+    const txt = (big) => L.nameImg ? `<img src="${L.nameImg}" alt="${L.name}" class="lg-nameimg">` : `<span class="lg-txt${big ? ' big' : ''}"><b>${L.name}</b><small>${L.tagline}</small></span>`;
+    const inner = t === 'full' ? `<img src="${L.full}" alt="${L.name}" class="logo-only">` : t === 'icon' ? `<img src="${L.icon}" alt="${L.name}" class="lg-icon">` : t === 'name' ? txt(true) : `<img src="${L.icon}" alt="${L.name}">` + txt(false);
+    return `<span class="lg ${cls} lg-${t}">${inner}</span>`;
+  };
+%><%- t1 === t2 ? one(t1, 'lg-all') : one(t1, 'lg-d') + one(t2, 'lg-m') %>

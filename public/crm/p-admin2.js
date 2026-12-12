@@ -1,5 +1,6 @@
 // Website admin — round 2: categories (landing page + video + SKU codes), menu & page positions, reviews, dealers, catalogue, website guide
 import { html, useState, useEffect, api, put, del, useApi, Load, Ic, Badge, inr, dt, go, toast, run, Btn, Modal, F, useForm, Empty, openFile, auth, ago } from './ui.js';
+import { ProductMapPanel } from './p-admin.js';
 
 async function upload(files) { const fd = new FormData(); [...files].forEach(f => fd.append('files', f)); return (await api('/api/cms/media', { body: fd })).ids; }
 const typeCode = (t) => { const w = String(t || '').replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean); return (w.length > 1 ? w.map(x => x[0]).join('') : (w[0] || '').slice(0, 3)).toUpperCase().slice(0, 4); };
@@ -39,6 +40,7 @@ export function CategoryEdit({ id }) {
       <${F} l="Name"><input ...${bind('name')}/></${F}><${F} l="URL slug"><input ...${bind('slug')} placeholder="auto from name"/></${F}>
       <${F} l="Short line (menu, cards, banner)" full><input ...${bind('blurb')}/></${F}>
       <${F} l="Landing page introduction (blank line = new paragraph)" full><textarea rows="6" ...${bind('intro')}></textarea></${F}></div></div>
+    ${!isNew && html`<div class="card pad"><${ProductMapPanel} kind="category" ref=${+id} title="Products in this category"/></div>`}
     <div class="card pad"><h3>Types & SKU codes</h3>
       <p class="muted small">SKU = <b>ITP</b>-<b>category code of the product's type</b>-<b>brand code</b>-<b>0001</b> — e.g. <code>ITP-${(types[0] && (v.subtype_codes || {})[types[0]]) || v.code || 'CAM'}-HIK-0001</code>. Codes are from your SKU standard sheet.</p>
       <div class="form2"><${F} l="Default SKU category code">${codeSel(v.code, (c) => setV(x => ({ ...x, code: c })))}</${F}></div>
@@ -61,29 +63,50 @@ export function CategoryEdit({ id }) {
 }
 
 // ================= Menu & page positions =================
-const KINDS = { link: 'Simple link', products: 'Products (mega menu with categories)', solutions: 'Solutions dropdown', brands: 'Brands dropdown', support: 'Support dropdown', about: 'About dropdown' };
+const KINDS = { link: 'Simple link / custom dropdown', products: 'Products (mega menu with categories)', solutions: 'Solutions dropdown', brands: 'Brands dropdown', support: 'Support dropdown', about: 'About dropdown' };
 export function MenuEditor() {
-  const s = useApi('/api/cms/settings'); const pages = useApi('/api/cms/pages');
-  const [items, setItems] = useState(null);
+  const s = useApi('/api/cms/settings'); const pages = useApi('/api/cms/pages'); const defs = useApi('/api/cms/menu-defaults');
+  const [items, setItems] = useState(null); const [open, setOpen] = useState(null);
   useEffect(() => { if (s.data) { try { setItems(JSON.parse(s.data.nav_menu || '[]')); } catch (e) { setItems([]); } } }, [s.data]);
-  if (!items) return html`<div class="spin"><span></span></div>`;
+  if (!items || !defs.data) return html`<div class="spin"><span></span></div>`;
+  const D = defs.data.drops, ICONS = defs.data.icons;
   const upd = (i, k, val) => setItems(a => a.map((x, j) => j === i ? { ...x, [k]: val } : x));
-  const mv = (i, d) => setItems(a => { const r = [...a]; const j = i + d; if (j < 0 || j >= r.length) return r; [r[i], r[j]] = [r[j], r[i]]; return r; });
+  const mv = (arr, i, d) => { const r = [...arr]; const j = i + d; if (j < 0 || j >= r.length) return r; [r[i], r[j]] = [r[j], r[i]]; return r; };
+  const kidsOf = (m) => Array.isArray(m.children) ? m.children : (D[m.kind] || []).map(x => ({ ...x }));
+  const setKids = (i, fn) => setItems(a => a.map((x, j) => j === i ? { ...x, children: fn(kidsOf(x)) } : x));
   const save = () => run(() => put('/api/cms/settings', { nav_menu: JSON.stringify(items) }), 'Menu saved — live on website');
+  const pageOpts = html`<option value="">Link to…</option><option value="#service">Request a service (popup)</option><option value="#enquiry">Enquiry form (popup)</option>${[['/about', 'About us'], ['/contact', 'Contact'], ['/support', 'Support'], ['/track', 'Track ticket'], ['/gallery', 'Gallery'], ['/testimonials', 'Testimonials'], ['/brands', 'Brands'], ['/products', 'All products'], ['/categories', 'All categories'], ['/dealer/login', 'Dealer login']].map(([u, l]) => html`<option value=${u}>${l}</option>`)}${(pages.data || []).map(p => html`<option value=${'/page/' + p.slug}>Page: ${p.title}</option>`)}`;
   return html`<div><div class="ph"><h1>Menu & page positions</h1><a class="btn b-ghost" href="/" target="_blank"><${Ic} n="ext" s=${15}/> View website</a></div>
-    <div class="g2c wide-l"><div class="card pad"><h3>Main menu (header)</h3><p class="muted small">Drag order with ↑ ↓, rename, hide, or add links to any page. Dropdown menus fill themselves from categories, sectors and brands.</p>
-      ${items.map((m, i) => html`<div class="menu-row"><label class="switch"><input type="checkbox" checked=${m.on !== false} onChange=${(e) => upd(i, 'on', e.target.checked)}/><span></span></label>
+    <div class="g2c wide-l"><div class="card pad"><h3>Main menu (header)</h3><p class="muted small">Order with ↑ ↓, rename, hide, or add links. Click <b>Dropdown items</b> to choose exactly what shows under About Us, Support, Solutions, etc.</p>
+      ${items.map((m, i) => { const kids = kidsOf(m); const isOpen = open === i; return html`<div class=${'menu-block' + (isOpen ? ' open' : '')}><div class="menu-row"><label class="switch"><input type="checkbox" checked=${m.on !== false} onChange=${(e) => upd(i, 'on', e.target.checked)}/><span></span></label>
         <input class="w" value=${m.label} onInput=${(e) => upd(i, 'label', e.target.value)} placeholder="Label"/><input class="grow" value=${m.url} onInput=${(e) => upd(i, 'url', e.target.value)} placeholder="/page/…"/>
         <select value=${m.kind || 'link'} onChange=${(e) => upd(i, 'kind', e.target.value)}>${Object.entries(KINDS).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select>
-        <button class="icbtn" onClick=${() => mv(i, -1)}>↑</button><button class="icbtn" onClick=${() => mv(i, 1)}>↓</button><button class="icbtn" onClick=${() => setItems(a => a.filter((_, j) => j !== i))}><${Ic} n="x" s=${14}/></button></div>`)}
-      <div class="row gap mt"><${Btn} sm kind="ghost" icon="plus" onClick=${() => setItems(a => [...a, { label: 'New link', url: '/', kind: 'link', on: true }])}>Add link</${Btn}>
-        <select class="sel" value="" onChange=${(e) => { const p = (pages.data || []).find(x => x.slug === e.target.value); if (p) setItems(a => [...a, { label: p.title, url: '/page/' + p.slug, kind: 'link', on: true }]); }}><option value="">+ Add a page…</option>${(pages.data || []).map(p => html`<option value=${p.slug}>${p.title}</option>`)}<option value="__">—</option></select></div>
+        ${m.kind !== 'products' ? html`<button class=${'btn sm ' + (isOpen ? '' : 'b-ghost')} onClick=${() => setOpen(isOpen ? null : i)}>Dropdown items (${kids.filter(k => k.on !== false).length})</button>` : html`<small class="muted nowrap">auto: categories</small>`}
+        <button class="icbtn" onClick=${() => setItems(a => mv(a, i, -1))}>↑</button><button class="icbtn" onClick=${() => setItems(a => mv(a, i, 1))}>↓</button><button class="icbtn" onClick=${() => { if (confirm('Remove “' + m.label + '” from menu?')) setItems(a => a.filter((_, j) => j !== i)); }}><${Ic} n="x" s=${14}/></button></div>
+        ${isOpen && html`<div class="drop-ed">
+          ${(m.kind === 'solutions' || m.kind === 'brands') && html`<label class="chk"><input type="checkbox" checked=${m.auto !== false} onChange=${(e) => upd(i, 'auto', e.target.checked)}/> Show all ${m.kind === 'solutions' ? 'solution sectors' : 'brands'} automatically (managed in ${m.kind === 'solutions' ? 'Solutions by sector' : 'Brands'}) — items below are added after them</label>`}
+          ${!kids.length && html`<p class="muted small">No dropdown — this is a simple link. Add items to turn it into a dropdown.</p>`}
+          ${kids.map((k, ci) => html`<div class="drop-row"><label class="switch sm"><input type="checkbox" checked=${k.on !== false} onChange=${(e) => setKids(i, a => a.map((x, j) => j === ci ? { ...x, on: e.target.checked } : x))}/><span></span></label>
+            <select class="ic-sel" value=${k.icon || ''} disabled=${k.all} onChange=${(e) => setKids(i, a => a.map((x, j) => j === ci ? { ...x, icon: e.target.value } : x))}><option value="">no icon</option>${ICONS.map(n => html`<option value=${n}>${n}</option>`)}</select>
+            <input value=${k.label} placeholder="Title" onInput=${(e) => setKids(i, a => a.map((x, j) => j === ci ? { ...x, label: e.target.value } : x))}/>
+            <input value=${k.sub || ''} placeholder="Small line (optional)" disabled=${k.all} onInput=${(e) => setKids(i, a => a.map((x, j) => j === ci ? { ...x, sub: e.target.value } : x))}/>
+            <input class="grow" value=${k.url} placeholder="/page/… or https://…" onInput=${(e) => setKids(i, a => a.map((x, j) => j === ci ? { ...x, url: e.target.value } : x))}/>
+            <select class="ln-sel" value="" onChange=${(e) => { const v = e.target.value; if (v) setKids(i, a => a.map((x, j) => j === ci ? { ...x, url: v } : x)); }}>${pageOpts}</select>
+            <label class="chk nowrap" title="Shown as the bottom ‘… →’ link"><input type="checkbox" checked=${!!k.all} onChange=${(e) => setKids(i, a => a.map((x, j) => j === ci ? { ...x, all: e.target.checked } : x))}/> bottom link</label>
+            <button class="icbtn" onClick=${() => setKids(i, a => mv(a, ci, -1))}>↑</button><button class="icbtn" onClick=${() => setKids(i, a => mv(a, ci, 1))}>↓</button><button class="icbtn" onClick=${() => setKids(i, a => a.filter((_, j) => j !== ci))}><${Ic} n="x" s=${14}/></button></div>`)}
+          <div class="row gap mt"><button class="btn b-ghost sm" onClick=${() => setKids(i, a => [...a, { label: 'New item', url: '/', icon: '', on: true }])}><${Ic} n="plus" s=${14}/> Add item</button>
+            <select class="sel" value="" onChange=${(e) => { const p = (pages.data || []).find(x => x.slug === e.target.value); if (p) setKids(i, a => [...a, { label: p.title, sub: '', url: '/page/' + p.slug, icon: 'doc', on: true }]); }}><option value="">+ Add a page…</option>${(pages.data || []).map(p => html`<option value=${p.slug}>${p.title}</option>`)}</select>
+            ${D[m.kind] && html`<button class="btn b-ghost sm" onClick=${() => { if (confirm('Reset this dropdown to the original items?')) upd(i, 'children', undefined); }}>Reset to default</button>`}</div>
+          <p class="muted small">“Dealer login” items hide automatically when dealer login is off or the dealer is already logged in.</p></div>`}</div>`; })}
+      <div class="row gap mt"><${Btn} sm kind="ghost" icon="plus" onClick=${() => setItems(a => [...a, { label: 'New link', url: '/', kind: 'link', on: true }])}>Add menu item</${Btn}>
+        <select class="sel" value="" onChange=${(e) => { const p = (pages.data || []).find(x => x.slug === e.target.value); if (p) setItems(a => [...a, { label: p.title, url: '/page/' + p.slug, kind: 'link', on: true }]); }}><option value="">+ Add a page…</option>${(pages.data || []).map(p => html`<option value=${p.slug}>${p.title}</option>`)}</select></div>
       <div class="savebar"><${Btn} onClick=${save}>Save menu</${Btn}></div></div>
     <div class="col-stack"><div class="card pad"><h3>Other positions</h3><div class="lrow"><div><b>Home page sections</b><small>Order & on/off of banner slider, categories, solutions, best sellers, reviews…</small></div><a class="btn b-ghost sm" href="#/appearance">Edit</a></div>
       <div class="lrow"><div><b>Categories order</b><small>Menu, category strip, home, catalogue</small></div><a class="btn b-ghost sm" href="#/categories">Edit</a></div>
       <div class="lrow"><div><b>Home banner order</b><small>Slider order</small></div><a class="btn b-ghost sm" href="#/banners">Edit</a></div>
       <div class="lrow"><div><b>Industries order</b><small>Solutions dropdown & home</small></div><a class="btn b-ghost sm" href="#/sectors">Edit</a></div>
       <div class="lrow"><div><b>Brands order</b><small>Brands dropdown & page</small></div><a class="btn b-ghost sm" href="#/brands">Edit</a></div>
+      <div class="lrow"><div><b>Any text on the website</b><small>Headings, buttons, footer lines — word to word</small></div><a class="btn b-ghost sm" href="#/texts">Edit</a></div>
       <div class="lrow"><div><b>Header & page layout</b><small>Header style, width, products per row</small></div><a class="btn b-ghost sm" href="#/appearance">Edit</a></div></div></div></div></div>`;
 }
 
@@ -224,4 +247,25 @@ export function ConnectedSites() {
   ${nw && html`<${Modal} title="Connect a website" onClose=${() => setNw(null)} foot=${html`<${Btn} onClick=${async () => { if (!nw.name) return toast('Website name required', 'err'); const r = await run(() => api('/api/sites', { body: nw }), 'Website connected'); setNw(null); setOpen(r.id); q.reload(); }}>Connect</${Btn}>`}>
     <div class="form2"><${F} l="Website name (shown as lead source)"><input value=${nw.name} onInput=${(e) => setNw({ ...nw, name: e.target.value })} placeholder="IT Paradise CCTV landing page"/></${F}><${F} l="Domain"><input value=${nw.domain} onInput=${(e) => setNw({ ...nw, domain: e.target.value })} placeholder="cctv.itparadise.in"/></${F}>
     <${F} l="Thank-you page after form (optional)" full><input value=${nw.thank_you_url || ''} onInput=${(e) => setNw({ ...nw, thank_you_url: e.target.value })} placeholder="https://…/thank-you"/></${F}></div><//>`}</div>`;
+}
+
+// ================= Website text — every fixed word on the website =================
+export function WebsiteTexts() {
+  const q = useApi('/api/cms/texts'); const [ov, setOv] = useState(null); const [qs, setQs] = useState(''); const [pg, setPg] = useState(''); const [only, setOnly] = useState(false); const [dirty, setDirty] = useState(false);
+  useEffect(() => { if (q.data) setOv({ ...q.data.overrides }); }, [q.data]);
+  if (!q.data || !ov) return html`<div class="spin"><span></span></div>`;
+  const set = (k, v) => { setOv(o => ({ ...o, [k]: v })); setDirty(true); };
+  const save = async () => { const r = await run(() => put('/api/cms/texts', { overrides: ov }), 'Saved — live on website'); setDirty(false); q.reload(); };
+  const needle = qs.trim().toLowerCase(); const edited = Object.keys(ov).filter(k => ov[k] && ov[k] !== k).length;
+  const groups = q.data.groups.filter(g => !pg || g.page === pg).map(g => ({ ...g, items: g.items.filter(t => (!needle || t.toLowerCase().includes(needle) || (ov[t] || '').toLowerCase().includes(needle)) && (!only || (ov[t] && ov[t] !== t))) })).filter(g => g.items.length);
+  return html`<div><div class="ph"><h1>Website text</h1><div class="row gap"><a class="btn b-ghost" href="/" target="_blank"><${Ic} n="ext" s=${15}/> View website</a><${Btn} onClick=${save} disabled=${!dirty}>Save changes</${Btn}></div></div>
+    <p class="muted">Every fixed heading, button, label and line on the website. Type the new wording on the right — leave it empty to keep the original. Products, categories, banners, pages and company details are edited in their own sections.</p>
+    <div class="card pad txt-tools"><div class="srch grow"><${Ic} n="search" s=${16}/><input placeholder="Search the text you see on the website…" value=${qs} onInput=${(e) => setQs(e.target.value)}/></div>
+      <select class="sel" value=${pg} onChange=${(e) => setPg(e.target.value)}><option value="">All pages</option>${q.data.groups.map(g => html`<option value=${g.page}>${g.page} (${g.items.length})</option>`)}</select>
+      <label class="chk"><input type="checkbox" checked=${only} onChange=${(e) => setOnly(e.target.checked)}/> Only changed (${edited})</label></div>
+    ${groups.map(g => html`<div class="card pad mt"><h3>${g.page}</h3><div class="txt-list">${g.items.map(t => html`<div class=${'txt-row' + (ov[t] && ov[t] !== t ? ' ch' : '')}><div class="txt-orig">${t}</div>
+      ${t.length > 70 ? html`<textarea rows="2" placeholder="New text (empty = keep)" value=${ov[t] || ''} onInput=${(e) => set(t, e.target.value)}></textarea>` : html`<input placeholder="New text (empty = keep)" value=${ov[t] || ''} onInput=${(e) => set(t, e.target.value)}/>`}
+      ${ov[t] ? html`<button class="icbtn" title="Back to original" onClick=${() => set(t, '')}>↺</button>` : html`<span class="icsp"></span>`}</div>`)}</div></div>`)}
+    ${!groups.length && html`<div class="card pad mt"><p class="muted">No text matches “${qs}”. Product names, categories, banners and page content are edited in their own sections.</p></div>`}
+    ${dirty && html`<div class="savebar sticky"><span>Unsaved changes</span><${Btn} onClick=${save}>Save changes</${Btn}></div>`}</div>`;
 }

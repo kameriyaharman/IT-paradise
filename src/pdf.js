@@ -180,7 +180,7 @@ async function quotationPdf(res, id) {
     y = totals(doc, y, qt, interstate, qt.doc_type === 'bill_of_supply', incl);
     doc.y = y;
     const terms = [qt.doc_type === 'bill_of_supply' ? '' : (incl ? 'All prices are INCLUSIVE of GST.' : 'Prices are EXCLUSIVE of GST; GST is charged extra as shown.'), ...(qt.terms || s.quote_terms || '').split(/\n+/).map(x => x.trim())].filter(Boolean);
-    footer(doc, s, [`Payment: ${qt.payment_terms}`, `Warranty: ${qt.warranty}`, `Validity: ${qt.validity_days} days`, (qt.delivery_terms || s.delivery_terms) && `Delivery: ${qt.delivery_terms || s.delivery_terms}`, qt.notes && `Note: ${qt.notes}`].filter(Boolean), terms);
+    footer(doc, s, [`Payment: ${qt.payment_terms}`, `Warranty: ${qt.warranty}`, `Validity: ${qt.validity_days} days`, (qt.delivery_terms || s.delivery_terms) && `Delivery: ${qt.delivery_terms || s.delivery_terms}`, qt.notes && `Note: ${qt.notes}`, (qt.attachments || []).length && `Attachments: ${(qt.attachments || []).map(a => a.name).join(', ')}`].filter(Boolean), terms);
   });
 }
 
@@ -290,4 +290,13 @@ async function jobPdf(res, id) {
   });
 }
 
-module.exports = { partyOf, jobPdf, quotationPdf, invoicePdf, receiptPdf, poPdf, inr, words };
+// Render any of the PDF builders above into a Buffer (for e-mail attachments)
+function toBuffer(fn, ...args) {
+  return new Promise((resolve, reject) => {
+    const { PassThrough } = require('stream'); const out = new PassThrough(); const chunks = [];
+    out.setHeader = () => {}; out.status = () => out; out.send = (x) => reject(new Error(String(x)));
+    out.on('data', (c) => chunks.push(c)); out.on('end', () => resolve(Buffer.concat(chunks))); out.on('error', reject);
+    Promise.resolve(fn(out, ...args)).catch(reject);
+  });
+}
+module.exports = { toBuffer, partyOf, jobPdf, quotationPdf, invoicePdf, receiptPdf, poPdf, inr, words };

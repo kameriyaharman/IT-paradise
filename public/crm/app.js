@@ -1,4 +1,4 @@
-import { html, render, useState, useEffect, api, auth, useRoute, go, Ic, initials, toast, Btn, useForm, F, ago, PolicyGate } from './ui.js';
+import { html, render, useState, useEffect, api, auth, useRoute, go, Ic, initials, toast, Btn, useForm, F, ago, PolicyGate , useAlerts, PushToggle } from './ui.js';
 import * as S from './p-sales.js';
 import * as Q from './p-quote.js';
 import * as O from './p-ops.js';
@@ -33,7 +33,7 @@ function Notifs({ onClose }) {
   const [d, setD] = useState(null);
   useEffect(() => { api('notifications').then(setD); api('notifications/read', { body: {} }); }, []);
   return html`<div class="drop notif" onClick=${(e) => e.stopPropagation()}>
-    <div class="drop-h"><b>Notifications</b><button class="icbtn" onClick=${onClose}><${Ic} n="x" s=${16}/></button></div>
+    <div class="drop-h"><b>Notifications</b><button class="icbtn" onClick=${onClose}><${Ic} n="x" s=${16}/></button></div><${PushToggle}/>
     ${!d ? html`<div class="spin"><span></span></div>` : !d.items.length ? html`<div class="empty">No notifications</div>` :
       d.items.map(n => html`<a class=${'nrow' + (n.read ? '' : ' unread')} href=${(n.link || '').replace(/^\/crm/, '').replace(/^\/app/, '') || '#/'} onClick=${onClose}><b>${n.title}</b><span>${n.body}</span><small>${ago(n.created_at)}</small></a>`)}
   </div>`;
@@ -56,7 +56,7 @@ const NAV = [
 function Shell({ user, route, children, onLogout }) {
   const [menu, setMenu] = useState(false); const [notif, setNotif] = useState(false); const [unread, setUnread] = useState(0); const [pol, setPol] = useState(!!(auth.me && auth.me.policy_pending));
   useEffect(() => { const t = setTimeout(() => { if (auth.me && auth.me.policy_pending) setPol(true); }, 1500); return () => clearTimeout(t); }, []);
-  useEffect(() => { const f = () => api('notifications').then(d => setUnread(d.unread)).catch(() => { }); f(); const t = setInterval(f, 30000); return () => clearInterval(t); }, []);
+  useAlerts(setUnread);
   const base = '/' + (route.split(/[/?]/)[1] || '');
   return html`<div class=${'shell' + (menu ? ' menu-open' : '')} onClick=${() => notif && setNotif(false)}>${pol && html`<${PolicyGate} onDone=${() => setPol(false)}/>`}
     <aside class="side">
@@ -109,7 +109,7 @@ function Router({ route, user }) {
 }
 
 const ANAV = [['WEBSITE', [['/', 'Overview', 'dash'], ['/guide', 'What is edited where', 'search'], ['/products', 'Products', 'box'], ['/categories', 'Categories', 'list'], ['/brands', 'Brands', 'doc'], ['/sectors', 'Solutions by sector', 'users'], ['/banners', 'Home banners & videos', 'camera'], ['/testimonials', 'Testimonials', 'star'], ['/pages', 'Pages', 'doc'], ['/gallery', 'Photo gallery', 'camera'], ['/catalogue', 'PDF catalogue', 'download']]],
-  ['SALES', [['/enquiries', 'Website enquiries', 'chat'], ['/dealers', 'Dealers', 'users']]], ['SETTINGS', [['/appearance', 'Appearance & layout', 'edit'], ['/menu', 'Menu & page positions', 'list'], ['/settings', 'Contact, about & SEO', 'gear'], ['/account', 'My account', 'user']]]];
+  ['SALES', [['/enquiries', 'Website enquiries', 'chat'], ['/dealers', 'Dealers', 'users']]], ['SETTINGS', [['/appearance', 'Appearance & layout', 'edit'], ['/menu', 'Menu & page positions', 'list'], ['/texts', 'Website text (word to word)', 'doc'], ['/settings', 'Contact, about & SEO', 'gear'], ['/account', 'My account', 'user']]]];
 function AdminShell({ user, route, onLogout }) {
   const [menu, setMenu] = useState(false);
   const [path] = route.split('?'); const p = path.split('/').filter(Boolean); const base = '/' + (p[0] || '');
@@ -123,6 +123,7 @@ function AdminShell({ user, route, onLogout }) {
     case 'testimonials': return html`<${A2.Testimonials}/>`;
     case 'dealers': return html`<${A2.Dealers}/>`;
     case 'menu': return html`<${A2.MenuEditor}/>`;
+    case 'texts': return html`<${A2.WebsiteTexts}/>`;
     case 'catalogue': return html`<${A2.Catalogue}/>`;
     case 'guide': return html`<${A2.Guide}/>`;
     case 'pages': return html`<div><div class="ph"><h1>Pages</h1></div><${A.Pages}/></div>`;

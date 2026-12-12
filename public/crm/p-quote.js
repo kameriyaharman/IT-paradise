@@ -34,7 +34,7 @@ export function QuoteEditor({ id, user, mobile }) {
   const cust = party.customer;
   const [meta, bindMeta, setMeta] = useForm({ template: '', validity_days: 7, payment_terms: mode === 'quote' ? '50% advance' : '100% advance', warranty: '1 year', discount: 0, notes: '', terms: '', delivery_terms: '', reference: '', contact_person: '', contact_phone: '', party_address: '', subject: '', doc_type: 'tax_invoice', supply_type: 'goods', price_mode: 'exclusive' });
   const [adhoc, setAdhoc] = useState({ company: '', contact_person: '', phone: '', email: '', gstin: '', address: '', city: '', state: 'Rajasthan', save_master: true });
-  const [manual, setManual] = useState(null);
+  const [manual, setManual] = useState(null); const [att, setAtt] = useState([]);
   const [lead, setLead] = useState(null); const [pubUrl, setPub] = useState('');
   const tpl = useApi('quote-templates');
   const load = async () => {
@@ -48,7 +48,7 @@ export function QuoteEditor({ id, user, mobile }) {
       return;
     }
     const d = await api('quotations/' + id);
-    setQt(d.quotation); setPub(d.public_url);
+    setQt(d.quotation); setPub(d.public_url); setAtt(d.quotation.attachments || []);
     setParty({ customer: d.customer, site: d.customer && d.quotation.site_id ? (d.customer.sites || []).find(x => x.id === d.quotation.site_id) || null : null });
     const Q = d.quotation; const inc = Q.price_mode === 'inclusive';
     setItems(d.items.map(i => ({ ...i, qty: +i.qty, rate: inc ? Math.round(+i.rate * (1 + +i.gst_rate / 100) * 100) / 100 : +i.rate, gst_rate: +i.gst_rate })));
@@ -85,7 +85,7 @@ export function QuoteEditor({ id, user, mobile }) {
     const ex = (r, g) => incl ? Math.round(+r / (1 + (+g || 0) / 100) * 10000) / 10000 : +r;
     const gAvg = t.sub ? (t.gst / Math.max(1, t.sub - t.disc)) : 0.18;
     const b = { ...meta, discount: incl ? Math.round((+meta.discount || 0) / (1 + gAvg) * 100) / 100 : meta.discount,
-      items: items.map(i => ({ product_id: i.product_id, description: i.description, qty: i.qty, rate: ex(i.rate, nonGst ? 0 : i.gst_rate), gst_rate: nonGst ? 0 : i.gst_rate })), lead_id: lead ? lead.id : (qt && qt.lead_id), customer_id: cust && cust.id, site_id: party.site ? party.site.id : null };
+      items: items.map(i => ({ product_id: i.product_id, description: i.description, qty: i.qty, rate: ex(i.rate, nonGst ? 0 : i.gst_rate), gst_rate: nonGst ? 0 : i.gst_rate })), lead_id: lead ? lead.id : (qt && qt.lead_id), customer_id: cust && cust.id, site_id: party.site ? party.site.id : null, attachments: att };
     if (!cust && (adhoc.company || '').trim()) b.customer = { ...adhoc, one_time: !adhoc.save_master };
     return b;
   };
@@ -106,7 +106,7 @@ export function QuoteEditor({ id, user, mobile }) {
     if (r.ok) toast('Sent on ' + channel + ' ✓');
     else if (channel === 'whatsapp' && r.waLink) {
       // No WhatsApp API: share the PDF file itself (with the message) — pick the customer in WhatsApp
-      const shared = await sharePdf(`/api/quotations/${id}/pdf`, r.filename || ('Quotation ' + qt.number + '.pdf'), r.text);
+      const shared = await sharePdf(`/api/quotations/${id}/pdf`, r.filename || ('Quotation ' + qt.number + '.pdf'), r.text, r.attachments || []);
       if (!shared) {
         const x = await fetch(`/api/quotations/${id}/pdf`, { headers: { Authorization: 'Bearer ' + auth.token } });
         if (x.ok) downloadBlob(await x.blob(), r.filename || ('Quotation ' + qt.number + '.pdf'));
@@ -156,6 +156,7 @@ export function QuoteEditor({ id, user, mobile }) {
           <${F} l="Warranty"><input disabled=${locked} ...${bindMeta('warranty')}/></${F}><${F} l="Delivery terms"><input disabled=${locked} ...${bindMeta('delivery_terms')}/></${F}><${F} l="Notes" full><input disabled=${locked} ...${bindMeta('notes')}/></${F}>
           <${F} l="Terms & conditions (printed on PDF — edit for this quotation)" full><textarea rows="7" class="tc" disabled=${locked} ...${bindMeta('terms')}></textarea></${F}>
         </div>
+        ${mode === 'quote' && html`<${QuoteAttachments} att=${att} setAtt=${setAtt} items=${items} locked=${locked} dirty=${!isNew}/>`}
         ${!locked && html`<${Btn} kind="navy" onClick=${save}>${isNew ? { quote: 'Save quotation', order: 'Create sales order', invoice: 'Create invoice' }[mode] : 'Save changes'}</${Btn}>`}
         ${qt && html`<div class="qbtns"><${Btn} kind="ghost" icon="doc" onClick=${() => openFile(`/api/quotations/${id}/pdf`)}>PDF</${Btn}>
           <${Btn} kind="wa" icon="wa" disabled=${qt.status === 'pending_approval'} onClick=${() => send('whatsapp')}>WhatsApp</${Btn}>
@@ -253,4 +254,26 @@ function TemplateEdit({ t, onClose, onDone }) {
         <td><button class="icbtn" onClick=${() => setItems(items.filter((_, j) => j !== ix))}><${Ic} n="x" s=${14}/></button></td></tr>`)}</tbody></table>
     <${ProductPicker} ph="Add product or custom line…" onPick=${(p) => setItems([...items, p.custom ? { description: p.name || 'Service', qty: 1, rate: 0, gst_rate: 18 } : p.saved ? { description: p.description, qty: 1, rate: +p.rate, gst_rate: +p.gst_rate } : { product_id: p.id, sku: p.sku, description: p.name, qty: 1, rate: null, gst_rate: +p.gst_rate }])}/>
     <${F} l="Terms & conditions for this template (optional — replaces default T&C when used)" full><textarea rows="5" value=${v.terms} onInput=${(e) => setV({ ...v, terms: e.target.value })}></textarea></${F}><//>`;
+}
+
+// Datasheets, product photos, brochures that go along with the quotation (WhatsApp / email / share)
+function QuoteAttachments({ att, setAtt, items, locked, dirty }) {
+  const [busy, setBusy] = useState(false);
+  const addList = (list) => setAtt(a => { const have = new Set(a.map(x => x.media_id)); return [...a, ...list.filter(x => !have.has(x.media_id))]; });
+  const fromProducts = async () => {
+    const ids = [...new Set(items.filter(i => i.product_id).map(i => i.product_id))];
+    if (!ids.length) return toast('Add catalogue products to the quotation first', 'warn');
+    const list = await api('quote-attach-suggest', { body: { product_ids: ids } });
+    if (!list.length) return toast('These products have no datasheet / photo uploaded yet (Website admin › Products)', 'warn');
+    addList(list); toast(list.length + ' file(s) added — save to keep');
+  };
+  const upload = async (files) => {
+    if (!files || !files.length) return; setBusy(true);
+    try { const fd = new FormData(); [...files].forEach(f => fd.append('files', f)); const r = await fetch('/api/files', { method: 'POST', headers: { Authorization: 'Bearer ' + auth.token }, body: fd }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Upload failed'); addList(j); toast('Added — save to keep'); }
+    catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
+  };
+  return html`<div class="q-att"><div class="row between"><b>Attachments <small class="muted">sent with the quotation on WhatsApp / email</small></b>
+    ${!locked && html`<div class="row gap"><button class="btn b-ghost sm" onClick=${fromProducts}><${Ic} n="box" s=${14}/> Add product datasheets & photos</button><label class="btn b-ghost sm filebtn"><${Ic} n="plus" s=${14}/> ${busy ? 'Uploading…' : 'Upload file'}<input type="file" multiple accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx" hidden onChange=${(e) => upload(e.target.files)}/></label></div>`}</div>
+    ${att.length ? html`<div class="att-list">${att.map((a, i) => html`<span class="att-chip"><${Ic} n=${a.kind === 'image' ? 'camera' : 'doc'} s=${14}/><a href=${'/media/' + a.media_id} target="_blank">${a.name}</a>${!locked && html`<button title="Remove" onClick=${() => setAtt(x => x.filter((_, j) => j !== i))}>×</button>`}</span>`)}</div>` : html`<p class="muted small">No attachments. Add datasheets / product photos / brochure — they go out together with the quotation PDF.</p>`}
+  </div>`;
 }

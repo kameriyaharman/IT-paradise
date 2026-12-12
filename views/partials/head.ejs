@@ -11,7 +11,7 @@
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0B1F44">
 <% if (s.gsc_verification) { %><meta name="google-site-verification" content="<%= s.gsc_verification %>"><% } %>
-<link rel="icon" href="<%= logoUrl %>">
+<link rel="icon" href="<%= logo.icon %>">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <% const gf = [...new Set(['Poppins', theme.font, theme.bodyFont])].map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;500;600;700;800').join('&'); %>
 <link href="https://fonts.googleapis.com/css2?<%= gf %>&display=swap" rel="stylesheet">
