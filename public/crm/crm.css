@@ -238,3 +238,23 @@ textarea.tc{font-size:12.5px;line-height:1.5}
 .drop-row>.grow{flex:1 1 calc(100% - 200px)}.drop-row>.ln-sel{flex:0 0 180px;width:180px}
 .drop-row>.chk{flex:1 1 auto}
 .menu-row{flex-wrap:wrap;row-gap:6px}.menu-row input.w{width:130px}.menu-row input.grow{min-width:110px}
+.qitems-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}.qitems td.qn,.qitems th.qn{width:34px;padding-left:4px;padding-right:2px;text-align:center}
+.qmove{display:flex;flex-direction:column;align-items:center;gap:0;line-height:1}.qmove b{font-size:12px;color:#5B6B82;padding:1px 0}.qmove button{border:0;background:none;color:#8DA0B8;font-size:9px;cursor:pointer;padding:2px 4px}.qmove button:hover:not(:disabled){color:#1373C9}.qmove button:disabled{opacity:.25;cursor:default}
+.qitems input.uom{width:64px}.qadd{justify-content:space-between;margin-top:8px}
+.wa-pick{display:grid;gap:10px;margin:10px 0}.wa-opt{display:grid;gap:3px;text-align:left;border:1.5px solid #CFE9D8;background:#F3FBF6;border-radius:12px;padding:12px 14px;cursor:pointer;font:inherit}.wa-opt:hover{border-color:#25D366}.wa-opt small{color:#5B6B82}
+.tplbtn{position:relative;display:inline-block}.tpl-menu{position:absolute;z-index:60;top:calc(100% + 4px);right:0;min-width:240px;background:#fff;border-radius:12px;box-shadow:0 14px 40px rgba(11,31,68,.2);padding:6px;display:grid;max-height:320px;overflow:auto}
+.tpl-menu button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:8px;cursor:pointer;font:inherit;display:grid}.tpl-menu button:hover{background:#F2F7FD}.tpl-menu small{color:#6B7A90;font-size:11px}.tpl-menu a{padding:8px 10px;font-size:12.5px}
+.tpl-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid #EEF2F7}.tpl-row small{display:block;white-space:pre-wrap;color:#5B6B82;font-size:12.5px;margin-top:3px;max-height:4.5em;overflow:hidden}.tpl-row.off{opacity:.5}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button{border:1px solid #D5E0EE;background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer}.seg button.on{background:#1373C9;border-color:#1373C9;color:#fff}
+.quick-out{margin:-4px 0 4px}.fu-hist{margin-top:10px}.fu-hist summary{cursor:pointer;font-size:13px;color:#1373C9}.chip.sm{font-size:11px;padding:2px 7px}
+.lcard,.lcard *{-webkit-user-drag:none}
+.del-box{border:1.5px solid #F5C2C0;background:#FFF5F4;border-radius:12px;padding:12px;margin-bottom:12px}.btn.b-red{background:#D92D20;color:#fff;border:0}
+button.padd{background:#fff;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}button.padd small{font-size:10px}
+.mk-pick{display:grid;gap:6px}.mk-opts{display:flex;flex-wrap:wrap;gap:6px}.mk-opts button{border:1px solid #DCE5F0;background:#fff;border-radius:999px;padding:5px 10px;font:inherit;font-size:12.5px;cursor:pointer}.mk-opts .badge{font-size:10px}
+.mk-chosen{display:flex;align-items:center;gap:8px;border:1px solid #CFE0F3;background:#F3F8FE;border-radius:10px;padding:8px 10px}.mk-plats{display:flex;flex-wrap:wrap;gap:6px}
+.mk-plat{border:1.5px solid #DCE5F0;background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer}.mk-plat.on{border-color:var(--c);color:var(--c);font-weight:600;background:#fff}
+.mk-link{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid #EEF2F7}.mk-link code{display:block;font-size:13px;margin:3px 0}.mk-link small{display:block;word-break:break-all;font-size:11px}
+.mk-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-top:4px;flex:none}.mk-count{background:#F3F8FE;border-radius:10px;padding:8px 12px;font-size:13px}
+.mk-bar{display:grid;grid-template-columns:110px 1fr 40px;gap:8px;align-items:center;margin:8px 0}.mk-bar>div{background:#EEF2F7;border-radius:6px;height:12px;overflow:hidden}.mk-bar i{display:block;height:100%;border-radius:6px}.mk-bar small{grid-column:2/4;color:#6B7A90;margin-top:-6px;font-size:11px}
+.ai-card{background:linear-gradient(180deg,#F7F4FF,#fff 120px)}.ai-text h3{font-size:15px;margin:16px 0 6px;color:#4B2FC4}.ai-text ul{margin:4px 0 8px 18px;padding:0}.ai-text li{margin:3px 0}.ai-text p{margin:4px 0}
+.qitems td:nth-child(2){min-width:230px}.qitems td:nth-child(2) input{min-width:210px}

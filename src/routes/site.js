@@ -235,6 +235,7 @@ r.post('/dealer/register', h(async (req, res) => {
   const d = await one(`INSERT INTO dealers(firm,name,phone,email,password_hash,gstin,city,address) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
     [f.firm.trim(), f.name.trim(), normPhone(f.phone), f.email.trim().toLowerCase(), await require('../auth').hash(String(f.password)), (f.gstin || '').toUpperCase().trim() || null, f.city || null, f.address || null]);
   await notifyRole('owner', 'New dealer registration', `${f.firm} · ${f.city || ''} — approve in Admin → Dealers`, '/admin#/dealers');
+  require('../notify').alertEmail('dealer', `New dealer registration: ${f.firm}`, `Firm: ${f.firm}\nContact: ${f.name} · +${normPhone(f.phone)} · ${f.email}\nCity: ${f.city || '-'}\nGSTIN: ${f.gstin || '-'}\n\nApprove or reject: ${(b.s && b.s.public_url) || ''}/admin#/dealers`).catch(() => {});
   D.setCookie(res, d.id);
   res.redirect('/dealer');
 }));

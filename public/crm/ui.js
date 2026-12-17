@@ -36,19 +36,21 @@ export function openExternal(url) {
 }
 // Share a PDF as a real file (WhatsApp etc.). Android app: native share sheet; phone browsers: Web Share.
 // Returns false when the device can't share files (desktop) so the caller can fall back.
-export async function sharePdf(path, filename, text, extra = []) {
+export async function sharePdf(path, filename, text, extra = [], opts = {}) {
   try {
     const r = await fetch(path, { headers: { Authorization: 'Bearer ' + auth.token } });
     if (!r.ok) return false;
     const all = [{ blob: await r.blob(), name: filename, mime: 'application/pdf' }];
     for (const x of extra) { try { const xr = await fetch(x.path); if (xr.ok) all.push({ blob: await xr.blob(), name: x.name, mime: x.mime }); } catch (e) { /* skip */ } }
     const P = window.Capacitor && window.Capacitor.Plugins;
-    if (native() && P && P.Share && P.Filesystem) {
+    if (native() && P && P.Filesystem && (P.Share || P.WaShare)) {
       const uris = [];
       for (const f of all) {
         const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(f.blob); });
         const w = await P.Filesystem.writeFile({ path: f.name, data: b64, directory: 'CACHE' }); uris.push(w.uri);
       }
+      // Straight into the customer's WhatsApp chat with the files attached (app v1.0.8+), else the share sheet
+      if (P.WaShare && opts.phone) { try { await P.WaShare.share({ phone: opts.phone, text, files: uris }); return true; } catch (e) { if (!P.Share) throw e; } }
       await P.Share.share({ title: filename, text, files: uris, dialogTitle: 'Send quotation' });
       return true;
     }
@@ -58,8 +60,44 @@ export async function sharePdf(path, filename, text, extra = []) {
   } catch (e) { if (e && (e.name === 'AbortError' || /cancel/i.test(e.message || ''))) return true; }
   return false;
 }
+export const canWaDirect = () => !!(native() && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.WaShare);
+// Photos from camera/gallery, shrunk on the phone before upload (fast on mobile data, no size errors)
+export async function shrinkImage(file, max = 1600, q = 0.8) {
+  try {
+    if (!/^image\/(jpe?g|png|webp|heic|heif)/i.test(file.type || 'image/jpeg') && !(file instanceof Blob)) return file;
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
+    return blob ? new File([blob], (file.name || 'photo').replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+  } catch (e) { return file; }
+}
+// source: 'camera' | 'gallery'. Android app uses the native camera (asks permission itself); browsers use the file picker.
+export async function pickPhotos(source = 'camera', multiple = true) {
+  const P = native() && window.Capacitor && window.Capacitor.Plugins;
+  if (P && P.Camera) {
+    try {
+      if (source === 'gallery' && multiple && P.Camera.pickImages) {
+        const r = await P.Camera.pickImages({ quality: 75, width: 1600, limit: 10 });
+        return Promise.all(r.photos.map(async (ph, i) => new File([await (await fetch(ph.webPath)).blob()], `photo-${Date.now()}-${i}.jpg`, { type: 'image/jpeg' })));
+      }
+      const ph = await P.Camera.getPhoto({ source: source === 'gallery' ? 'PHOTOS' : 'CAMERA', resultType: 'uri', quality: 75, width: 1600, correctOrientation: true, saveToGallery: false });
+      return [new File([await (await fetch(ph.webPath)).blob()], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' })];
+    } catch (e) { if (/cancel/i.test(e.message || '')) return []; throw new Error(/denied|permission/i.test(e.message || '') ? 'Camera permission is off — allow it in phone Settings › Apps › IT Paradise › Permissions' : (e.message || 'Camera error')); }
+  }
+  return new Promise((ok) => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; if (multiple) inp.multiple = true; if (source === 'camera') inp.setAttribute('capture', 'environment');
+    inp.style.display = 'none'; document.body.appendChild(inp);
+    inp.onchange = () => { const f = [...(inp.files || [])]; inp.remove(); ok(f); };
+    inp.click(); setTimeout(() => { if (document.body.contains(inp)) { /* still open */ } }, 1000);
+  });
+}
 export function downloadBlob(blob, name) { const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 export async function openFile(path, name) {
+  // Open the real file URL (short-lived token) so the browser shows the document title and saves it with its proper name
+  if (!name) { const w = native() ? null : window.open('', '_blank'); try { const { t } = await api('auth/file-token'); const url = location.origin + path + (path.includes('?') ? '&' : '?') + 't=' + t; if (native()) return openExternal(url); if (w) { w.location = url; return; } location.href = url; return; } catch (e) { if (w) w.close(); } }
   if (native()) { const { t } = await api('auth/file-token'); return openExternal(location.origin + path + (path.includes('?') ? '&' : '?') + 't=' + t); }
   const r = await fetch(path, { headers: { Authorization: 'Bearer ' + auth.token } });
   if (!r.ok) return toast('Could not open file', 'err');
@@ -104,7 +142,7 @@ export const waLink = (phone, text) => `https://wa.me/${String(phone || '').repl
 
 export const STAGES = [['new', 'New'], ['contacted', 'Contacted'], ['demo', 'Demo / visit'], ['quotation', 'Quotation'], ['negotiation', 'Negotiation'], ['won', 'Won'], ['lost', 'Lost']];
 export const STAGE = Object.fromEntries(STAGES);
-export const SOURCES = { website: 'Website', whatsapp: 'WhatsApp', facebook: 'Facebook', instagram: 'Instagram', indiamart: 'IndiaMART', linkedin: 'LinkedIn', google: 'Google', email: 'Email', call: 'Calls', walkin: 'Walk-in', reference: 'Reference', manual: 'Manual' };
+export const SOURCES = { website: 'Website', whatsapp: 'WhatsApp', facebook: 'Facebook', instagram: 'Instagram', indiamart: 'IndiaMART', linkedin: 'LinkedIn', google: 'Google', email: 'Email', call: 'Calls', walkin: 'Walk-in', reference: 'Reference', manual: 'Manual', youtube: 'YouTube', twitter: 'X (Twitter)' };
 export const CATS = { 'video-surveillance': 'CCTV', 'business-computing': 'Computing', 'enterprise-networking': 'Networking', 'access-attendance': 'Attendance', 'power-backup': 'Power', 'print-display': 'Print & display' };
 export const LOST = ['Price high', 'Bought elsewhere', 'No budget', 'Not reachable', 'Later'];
 const TONE = { new: 'blue', contacted: 'sky', demo: 'violet', quotation: 'amber', negotiation: 'violet', won: 'green', lost: 'grey', hot: 'red', warm: 'amber', cold: 'grey',

@@ -410,3 +410,17 @@ ALTER TABLE quotations ADD COLUMN IF NOT EXISTS attachments JSONB DEFAULT '[]';
 -- products shown in more places: extra categories, solution sectors, projects
 CREATE TABLE IF NOT EXISTS product_maps (product_id INT REFERENCES products(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref TEXT NOT NULL, sort INT DEFAULT 0, PRIMARY KEY (product_id, kind, ref));
 CREATE INDEX IF NOT EXISTS product_maps_ref ON product_maps(kind, ref);
+-- v3.5 unit of measurement on quotation / order lines
+ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS unit TEXT;
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS unit TEXT;
+-- v3.5 WhatsApp quick replies & follow-up message templates; follow-up outcomes
+CREATE TABLE IF NOT EXISTS msg_templates (id SERIAL PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'quick', title TEXT NOT NULL, body TEXT NOT NULL, active BOOLEAN DEFAULT TRUE, sort INT DEFAULT 0, created_by INT, created_at TIMESTAMPTZ DEFAULT now());
+ALTER TABLE followups ADD COLUMN IF NOT EXISTS outcome TEXT;
+ALTER TABLE followups ADD COLUMN IF NOT EXISTS result TEXT;
+ALTER TABLE followups ADD COLUMN IF NOT EXISTS done_by INT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+-- v3.5 marketing: tracked social links, email campaigns, unsubscribes
+CREATE TABLE IF NOT EXISTS mk_links (id SERIAL PRIMARY KEY, code TEXT UNIQUE NOT NULL, title TEXT, target TEXT NOT NULL, platform TEXT NOT NULL, campaign TEXT, clicks INT DEFAULT 0, created_by INT, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS mk_campaigns (id SERIAL PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, button_label TEXT, button_url TEXT, audience JSONB DEFAULT '{}', status TEXT DEFAULT 'draft', total INT DEFAULT 0, sent INT DEFAULT 0, failed INT DEFAULT 0, created_by INT, created_at TIMESTAMPTZ DEFAULT now(), sent_at TIMESTAMPTZ);
+CREATE TABLE IF NOT EXISTS mk_unsubs (email TEXT PRIMARY KEY, at TIMESTAMPTZ DEFAULT now());
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS lost_reason TEXT;

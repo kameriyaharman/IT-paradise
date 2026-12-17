@@ -1,4 +1,4 @@
-import { html, useState, useEffect, api, put, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, ProductPicker, Empty, openFile, auth, waLink, openExternal, sharePdf, downloadBlob, CustomerPicker, LineInput, STATES_IN } from './ui.js';
+import { html, useState, useEffect, api, put, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, ProductPicker, Empty, openFile, auth, waLink, openExternal, sharePdf, downloadBlob, canWaDirect, native, CustomerPicker, LineInput, STATES_IN } from './ui.js';
 export const DOC_TYPES = { tax_invoice: 'Tax invoice (GST)', bill_of_supply: 'Bill of supply (non-GST)' };
 export const SUPPLY = { goods: 'Goods', service: 'Services' };
 
@@ -68,6 +68,7 @@ export function QuoteEditor({ id, user, mobile }) {
   const t = calc(items, meta.discount, incl);
   const upd = (i, k, v) => setItems(items.map((x, j) => j === i ? { ...x, [k]: v } : x));
   const setLine = (i, patch) => setItems(items.map((x, j) => j === i ? { ...x, ...patch } : x));
+  const moveItem = (i, d) => { const j = i + d; if (j < 0 || j >= items.length) return; const a = [...items]; [a[i], a[j]] = [a[j], a[i]]; setItems(a); };
   const pRate = (price, g) => incl ? Math.round(+price * (1 + (+g || 0) / 100) * 100) / 100 : +price; // catalogue prices are ex-GST
   // Templates never overwrite your manual quotation: it is kept aside and you can switch back or merge
   const applyTpl = async (tid) => {
@@ -102,16 +103,16 @@ export function QuoteEditor({ id, user, mobile }) {
     if (isNew) go((mobile ? '/quote/' : '/quotations/') + r.id); else load();
     return r;
   };
+  const [waPick, setWaPick] = useState(null);
+  const waFile = async (r) => { setWaPick(null); const fn = r.filename || ('Quotation ' + qt.number + '.pdf'); const shared = await sharePdf(`/api/quotations/${id}/pdf`, fn, r.text, r.attachments || []);
+    if (!shared) { const x = await fetch(`/api/quotations/${id}/pdf`, { headers: { Authorization: 'Bearer ' + auth.token } }); if (x.ok) downloadBlob(await x.blob(), fn); toast('PDF downloaded — attach it in the WhatsApp chat that opens', 'warn'); openExternal(r.waLink); } };
   const send = async (channel) => { const r = await run(() => api(`quotations/${id}/send`, { body: { channel } }));
     if (r.ok) toast('Sent on ' + channel + ' ✓');
     else if (channel === 'whatsapp' && r.waLink) {
-      // No WhatsApp API: share the PDF file itself (with the message) — pick the customer in WhatsApp
-      const shared = await sharePdf(`/api/quotations/${id}/pdf`, r.filename || ('Quotation ' + qt.number + '.pdf'), r.text, r.attachments || []);
-      if (!shared) {
-        const x = await fetch(`/api/quotations/${id}/pdf`, { headers: { Authorization: 'Bearer ' + auth.token } });
-        if (x.ok) downloadBlob(await x.blob(), r.filename || ('Quotation ' + qt.number + '.pdf'));
-        toast('PDF downloaded — attach it in the WhatsApp chat that opens', 'warn'); openExternal(r.waLink);
-      }
+      // No WhatsApp API connected. Android app: opens the customer's own chat with the PDF + attachments.
+      // Elsewhere: let the user choose — customer's chat (number filled, PDF as link) or share the PDF file.
+      if (canWaDirect() && r.phone) { await sharePdf(`/api/quotations/${id}/pdf`, r.filename || ('Quotation ' + qt.number + '.pdf'), r.text, r.attachments || [], { phone: r.phone }); }
+      else setWaPick(r);
     } else toast('Not sent: ' + (r.error || r.status), 'err'); load(); };
   const convert = async () => { if (!confirm('Convert to sales order? Stock will be reserved and GST invoice created.')) return; const o = await run(() => api(`quotations/${id}/convert`, { body: {} }), 'Order created'); go('/orders/' + o.id); };
   if (!isNew && !qt) return html`<div class="spin"><span></span></div>`;
@@ -127,15 +128,18 @@ export function QuoteEditor({ id, user, mobile }) {
         ${cust && html`<div class="form2 party-f"><${F} l="Contact person (Kind attn.)"><input disabled=${locked} ...${bindMeta('contact_person')}/></${F}><${F} l="Contact mobile"><input disabled=${locked} ...${bindMeta('contact_phone')}/></${F}>
           <${F} l="Against reference (PO / enquiry / tender no.)"><input disabled=${locked} ...${bindMeta('reference')} placeholder="e.g. PO-4521 dt 05/12 / Tender 12"/></${F}><${F} l="Subject"><input disabled=${locked} ...${bindMeta('subject')} placeholder="e.g. Supply & installation of CCTV"/></${F}>
           <${F} l="Party address on document (blank = from master / location)" full><input disabled=${locked} ...${bindMeta('party_address')} placeholder=${party.site ? [party.site.address, party.site.city].filter(Boolean).join(', ') : [cust.address, cust.city].filter(Boolean).join(', ')}/></${F}></div>`}
-        <table class="tbl qitems"><thead><tr><th>Item</th><th>Qty</th><th>Rate</th>${!mobile && html`<th>GST</th><th>Stock</th>`}<th>Amount</th><th></th></tr></thead><tbody>
-          ${items.map((i, ix) => html`<tr><td><${LineInput} value=${i.description} disabled=${locked} onInput=${(v) => upd(ix, 'description', v)} onPick=${(s2) => setLine(ix, s2.kind === 'product' ? { product_id: s2.product_id, description: s2.description, rate: pRate(s2.rate, s2.gst_rate), gst_rate: +s2.gst_rate, stock: s2.stock, reserved: s2.reserved } : { product_id: null, description: s2.description, rate: pRate(s2.rate, s2.gst_rate), gst_rate: +s2.gst_rate })}/></td>
+        <div class="qitems-wrap"><table class="tbl qitems"><thead><tr><th class="qn">#</th><th>Item</th><th>Qty</th><th>UOM</th><th>Rate</th>${!mobile && html`<th>GST</th><th>Stock</th>`}<th>Amount</th><th></th></tr></thead><tbody>
+          ${items.map((i, ix) => html`<tr><td class="qn"><div class="qmove">${!locked && html`<button title="Move up" disabled=${ix === 0} onClick=${() => moveItem(ix, -1)}>▲</button>`}<b>${ix + 1}</b>${!locked && html`<button title="Move down" disabled=${ix === items.length - 1} onClick=${() => moveItem(ix, 1)}>▼</button>`}</div></td><td><${LineInput} value=${i.description} disabled=${locked} onInput=${(v) => upd(ix, 'description', v)} onPick=${(s2) => setLine(ix, s2.kind === 'product' ? { product_id: s2.product_id, unit: s2.unit || i.unit || 'Nos', description: s2.description, rate: pRate(s2.rate, s2.gst_rate), gst_rate: +s2.gst_rate, stock: s2.stock, reserved: s2.reserved } : { product_id: null, description: s2.description, rate: pRate(s2.rate, s2.gst_rate), gst_rate: +s2.gst_rate })}/></td>
             <td><input type="number" class="num" value=${i.qty} disabled=${locked} onInput=${(e) => upd(ix, 'qty', e.target.value)}/></td>
+            <td><input class="uom" list="uom-list" value=${i.unit || ''} placeholder="Nos" disabled=${locked} onInput=${(e) => upd(ix, 'unit', e.target.value)}/></td>
             <td><input type="number" class="num w" value=${i.rate} disabled=${locked} onInput=${(e) => upd(ix, 'rate', e.target.value)}/></td>
             ${!mobile && html`<td><select value=${i.gst_rate} disabled=${locked || nonGst} onChange=${(e) => upd(ix, 'gst_rate', +e.target.value)}>${[0, 5, 12, 18, 28].map(g => html`<option value=${g}>${g}%</option>`)}</select></td>
             <td>${i.product_id ? html`<span class=${(i.stock - i.reserved) >= i.qty ? 't-green' : 't-red'}>${i.stock != null ? 'In stock ' + (i.stock - (i.reserved || 0)) : ''}</span>` : '—'}</td>`}
-            <td><b>${inr(i.qty * i.rate)}</b></td><td>${!locked && html`<button class="icbtn" onClick=${() => setItems(items.filter((_, j) => j !== ix))}><${Ic} n="x" s=${14}/></button>`}</td></tr>`)}
-        </tbody></table>
-        ${!locked && html`<${ProductPicker} onPick=${(p) => setItems([...items, p.custom ? { description: p.name || 'Service', qty: 1, rate: 0, gst_rate: 18 } : p.saved ? { description: p.description, qty: 1, rate: pRate(p.rate, p.gst_rate), gst_rate: +p.gst_rate } : { product_id: p.id, description: p.name, qty: 1, rate: pRate(p.price, p.gst_rate), gst_rate: +p.gst_rate, stock: p.stock, reserved: p.reserved }])}/>`}
+            <td><b>${inr(i.qty * i.rate)}</b></td><td>${!locked && html`<button class="icbtn" title="Remove line" onClick=${() => setItems(items.filter((_, j) => j !== ix))}><${Ic} n="x" s=${14}/></button>`}</td></tr>`)}
+        </tbody></table></div>
+        <datalist id="uom-list">${['Nos', 'Pcs', 'Set', 'Pair', 'Box', 'Mtr', 'Roll', 'Kg', 'Ltr', 'Hrs', 'Job', 'Lot', 'Sq.ft', 'Rft'].map(u => html`<option value=${u}/>`)}</datalist>
+        ${!locked && html`<div class="row gap qadd"><span class="muted small">${items.length} line(s) — no limit</span><button class="btn b-ghost sm" onClick=${() => setItems([...items, { description: '', qty: 1, rate: 0, gst_rate: nonGst ? 0 : 18, unit: 'Nos' }])}><${Ic} n="plus" s=${14}/> Add blank line</button></div>`}
+        ${!locked && html`<${ProductPicker} onPick=${(p) => setItems([...items, p.custom ? { description: p.name || 'Service', qty: 1, rate: 0, gst_rate: 18 } : p.saved ? { description: p.description, qty: 1, rate: pRate(p.rate, p.gst_rate), gst_rate: +p.gst_rate } : { product_id: p.id, unit: p.unit || 'Nos', description: p.name, qty: 1, rate: pRate(p.price, p.gst_rate), gst_rate: +p.gst_rate, stock: p.stock, reserved: p.reserved }])}/>`}
         ${manual && html`<div class="tpl-bar"><span>📦 Template <b>${meta.template}</b> loaded — your manual quotation (${manual.items.length} items) is kept safe.</span><button class="btn b-ghost sm" onClick=${backToManual}>↩ Back to my manual quotation</button><button class="btn b-ghost sm" onClick=${mergeTpl}>⊕ Add template items to my quotation</button></div>`}
       </div>
       <div class="card pad qsum">
@@ -158,13 +162,18 @@ export function QuoteEditor({ id, user, mobile }) {
         </div>
         ${mode === 'quote' && html`<${QuoteAttachments} att=${att} setAtt=${setAtt} items=${items} locked=${locked} dirty=${!isNew}/>`}
         ${!locked && html`<${Btn} kind="navy" onClick=${save}>${isNew ? { quote: 'Save quotation', order: 'Create sales order', invoice: 'Create invoice' }[mode] : 'Save changes'}</${Btn}>`}
+        ${waPick && html`<${Modal} title="Send on WhatsApp" onClose=${() => setWaPick(null)}>
+          <p class="muted small">WhatsApp API is not connected, so WhatsApp opens on this device.${waPick.phone ? ' Customer: +' + waPick.phone : ' No mobile number on this party — choose the chat in WhatsApp.'}</p>
+          <div class="wa-pick">${waPick.phone && html`<button class="wa-opt" onClick=${() => { setWaPick(null); openExternal(waPick.waLink); }}><b>Open +${waPick.phone}'s chat</b><small>Number filled automatically · quotation PDF${(waPick.attachments || []).length ? ' & attachments' : ''} go as links the customer taps to open</small></button>`}
+            <button class="wa-opt" onClick=${() => waFile(waPick)}><b>Send the PDF file${(waPick.attachments || []).length ? 's' : ''}</b><small>${native() ? 'Pick the customer’s chat in WhatsApp' : 'Phone: share sheet → WhatsApp → customer · Computer: PDF downloads and the chat opens — attach it there'}</small></button></div>
+          <p class="muted small">In the Android staff app (latest version) the PDF goes straight into the customer’s chat — no choosing needed.</p><//>`}
         ${qt && html`<div class="qbtns"><${Btn} kind="ghost" icon="doc" onClick=${() => openFile(`/api/quotations/${id}/pdf`)}>PDF</${Btn}>
           <${Btn} kind="wa" icon="wa" disabled=${qt.status === 'pending_approval'} onClick=${() => send('whatsapp')}>WhatsApp</${Btn}>
           <${Btn} kind="ghost" icon="send" disabled=${qt.status === 'pending_approval'} onClick=${() => send('email')}>Email</${Btn}>
           ${!locked && html`<${Btn} icon="cart" disabled=${qt.status === 'pending_approval'} onClick=${convert}>Convert to order</${Btn}>`}</div>
           <p class="muted small">Tracks when the customer opens the PDF · opened ${qt.opened_count}× ${qt.last_opened_at ? '· last ' + dt(qt.last_opened_at, 1) : ''}</p>
           ${pubUrl && html`<p class="small"><a href=${pubUrl} target="_blank">Customer link</a> · <a href="#" onClick=${(e) => { e.preventDefault(); navigator.clipboard && navigator.clipboard.writeText(pubUrl); toast('Link copied'); }}>copy</a></p>`}
-          ${['sent', 'approved', 'draft'].includes(qt.status) && html`<div class="row gap"><${Btn} sm kind="green" onClick=${async () => { const r = await run(() => api(`quotations/${id}/status`, { body: { status: 'accepted' } }), 'Marked accepted'); if (r.order) go('/orders/' + r.order.id); else load(); }}>Customer accepted</${Btn}><${Btn} sm kind="ghost" onClick=${async () => { await run(() => api(`quotations/${id}/status`, { body: { status: 'rejected' } })); load(); }}>Rejected</${Btn}></div>`}
+          ${['sent', 'approved', 'draft'].includes(qt.status) && html`<div class="row gap"><${Btn} sm kind="green" onClick=${async () => { const r = await run(() => api(`quotations/${id}/status`, { body: { status: 'accepted' } }), 'Marked accepted'); if (r.order) go('/orders/' + r.order.id); else load(); }}>Customer accepted</${Btn}><${Btn} sm kind="ghost" onClick=${async () => { const reason = prompt('Why did the customer reject? (helps AI insights)\ne.g. Price high / Bought elsewhere / Budget postponed / Brand preference / No response', 'Price high'); if (reason === null) return; await run(() => api(`quotations/${id}/status`, { body: { status: 'rejected', reason } })); load(); }}>Rejected</${Btn}></div>`}
           ${qt.status === 'converted' && html`<${Btn} kind="ghost" onClick=${async () => { const o = await api('orders'); const x = o.rows.find(r => r.quotation_id === qt.id); if (x) go('/orders/' + x.id); }}>Open order →</${Btn}>`}`}
       </div>
     </div></div>`;
@@ -185,7 +194,7 @@ export function OrderDetail({ id, user }) {
   const q = useApi('orders/' + id, [id]); const techs = useApi('users'); const [pay, setPay] = useState(false);
   return html`<${Load} q=${q}>${(d) => { const o = d.order; const paid = d.payments.reduce((a, p) => a + +p.amount, 0); const inv = d.invoices[0];
     return html`<div><div class="ph"><h1><a href="#/orders" class="back"><${Ic} n="back"/></a> Order ${o.number} <${Badge} s=${o.status}/></h1>
-      <div class="row gap">${inv && html`<${Btn} kind="ghost" icon="doc" onClick=${() => openFile('/api/invoices/' + inv.id + '/pdf')}>GST invoice ${inv.number}</${Btn}>`}<${Btn} kind="green" icon="rupee" onClick=${() => setPay(true)}>Record payment</${Btn}>
+      <div class="row gap">${inv && html`<${Btn} kind="ghost" icon="doc" onClick=${() => openFile('/api/invoices/' + inv.id + '/pdf')}>GST invoice ${inv.number}</${Btn}>`}${inv && html`<${Btn} kind="ghost" icon="send" onClick=${async () => { const r = await run(() => api('invoices/' + inv.id + '/email', { body: {} })); toast(r.ok ? 'Invoice emailed ✓' : 'Not sent: ' + (r.error || r.status), r.ok ? 'ok' : 'err'); }}>Email invoice</${Btn}>`}<${Btn} kind="green" icon="rupee" onClick=${() => setPay(true)}>Record payment</${Btn}>
       ${user.role === 'owner' && o.status !== 'cancelled' && o.status !== 'completed' && html`<${Btn} kind="ghost" onClick=${async () => { if (confirm('Cancel order and release reserved stock?')) { await run(() => patch('orders/' + id, { status: 'cancelled' })); q.reload(); } }}>Cancel</${Btn}>`}</div></div>
     <div class="kpis sm"><${Kpi} l="Customer" v=${o.cname}/><${Kpi} l="Total" v=${inr(o.total)}/><${Kpi} l="Paid" v=${inr(paid)} tone="green"/><${Kpi} l="Balance" v=${inr(o.total - paid)} tone="red"/><${Kpi} l="Advance required" v=${inr(o.advance_required)}/>${user.role === 'owner' && html`<${Kpi} l="Margin" v=${inr(o.margin)}/>`}</div>
     ${(o.site_name || o.reference || o.dealer_firm || o.contact_person) && html`<p class="muted small">${[o.site_name && '📍 ' + o.site_name, o.contact_person && 'Kind attn: ' + o.contact_person, o.reference && 'Ref: ' + o.reference, o.dealer_firm && '🏪 Dealer order — ' + o.dealer_firm].filter(Boolean).join('  ·  ')}</p>`}

@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useRef, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, STAGES, STAGE, SOURCES, CATS, LOST, localInput, waLink, leadReply, Empty, auth, openFile , CustomerPicker, PartyForm } from './ui.js';
+import { html, useState, useEffect, useRef, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, qparam, toast, run, Btn, Modal, F, useForm, Search, Tabs, STAGES, STAGE, SOURCES, CATS, LOST, localInput, waLink, leadReply, put, del, openExternal, Empty, auth, openFile , CustomerPicker, PartyForm } from './ui.js';
 
 const SRC_COL = { whatsapp: '#22C55E', website: '#1E9BE0', call: '#6366F1', indiamart: '#F59E0B', instagram: '#E1306C', facebook: '#1877F2', walkin: '#94A3B8', linkedin: '#0A66C2', google: '#EA4335', email: '#0EA5E9', reference: '#8B5CF6', manual: '#64748B' };
 
@@ -65,7 +65,7 @@ function Chat({ phone, user, onSent }) {
       <dl><dt>Company</dt><dd>${d.lead.company || '—'}</dd><dt>Need</dt><dd>${d.lead.need || '—'}</dd><dt>Source</dt><dd>${SOURCES[d.lead.source]}${d.lead.source_detail ? ' · ' + d.lead.source_detail : ''}</dd>
       <dt>Assigned to</dt><dd>${d.lead.owner_name || '—'}</dd><dt>Stage</dt><dd><${Badge} s=${d.lead.stage}/></dd></dl>
       <div class="row gap"><a class="btn b-pri sm" href=${'#/quotations/new?lead=' + d.lead.id}>Quotation</a><a class="btn b-ghost sm" href=${'#/leads/' + d.lead.id}>Open lead</a></div>` : html`<p class="muted">No lead linked yet.</p>`}
-      <h4>Quick replies</h4><div class="chips">${(d.quick_replies || []).map(t => html`<button class="chip" onClick=${() => setTxt(t === 'Location' ? 'Our showroom: ' + location.origin + '/contact' : t === 'Catalogue PDF' ? 'Catalogue: ' + location.origin + '/products' : t === 'Price list' ? 'Price list: ' + location.origin + '/products' : t === 'Thank you' ? 'Thank you! 🙏 — IT Paradise' : t)}>${t}</button>`)}</div>
+      <h4>Quick replies <a class="small" href="#/templates">manage</a></h4><div class="chips">${(d.quick_replies || []).map(t => html`<button class="chip" onClick=${async () => { const f = await api('/api/templates/' + t.id + '/fill', { body: { phone } }); setTxt(f.text); }}>${t.title}</button>`)}</div>
     </div>`}<//>`;
 }
 
@@ -101,6 +101,7 @@ export function Leads({ user }) {
   // Drag & drop that works with mouse AND touch (long-press a card on phone/tablet, then drag to a column)
   const startDrag = (e, r) => {
     if (e.button) return; const el = e.currentTarget; const sx = e.clientX, sy = e.clientY; const touch = e.pointerType !== 'mouse';
+    if (!touch) e.preventDefault(); // stop the browser's own link-drag, which cancels ours
     let ready = !touch, moved = false, ghost = null; const board = el.closest('.board');
     const timer = touch ? setTimeout(() => { ready = true; el.classList.add('lifting'); navigator.vibrate && navigator.vibrate(25); }, 320) : null;
     const tm = (ev) => { if (ready) ev.preventDefault(); };
@@ -129,7 +130,7 @@ export function Leads({ user }) {
       ${users.data && html`<select class="sel" value=${own} onChange=${(e) => setOwn(e.target.value)}><option value="">All salespeople</option>${users.data.filter(u => u.role === 'sales').map(u => html`<option value=${u.id}>${u.name}</option>`)}</select>`}</div>
     ${view === 'board' ? html`<p class="muted small board-tip">Drag a card to another column to change its stage (on phone: press & hold the card, then drag).</p><div class=${'board' + (dragId ? ' dragging' : '')}>${STAGES.map(([s, l]) => { const items = d.rows.filter(r => r.stage === s); return html`<div class=${'col' + (over === s ? ' over' : '')} data-stage=${s} onDragOver=${(e) => e.preventDefault()} onDrop=${(e) => { e.preventDefault(); drop(e.dataTransfer.getData('id'), s); }}>
       <div class="colh"><b>${l}</b><span>${items.length}</span><small>${inr(items.reduce((a, x) => a + +(x.value || 0), 0), 1)}</small></div>
-      ${items.map(r => html`<a class=${'lcard' + (dragId === r.id ? ' is-drag' : '')} href=${'#/leads/' + r.id} draggable="false" onPointerDown=${(e) => startDrag(e, r)}>
+      ${items.map(r => html`<a class=${'lcard' + (dragId === r.id ? ' is-drag' : '')} href=${'#/leads/' + r.id} draggable="false" onDragStart=${(e) => e.preventDefault()} onPointerDown=${(e) => startDrag(e, r)}>
         <b>${r.name}</b><small>${r.need || ''}${r.source ? ' · ' + (SOURCES[r.source] || r.source) : ''}</small>
         <div class="lc-f"><span class=${'src s-' + r.source}>${{ whatsapp: 'WA', website: 'Web', call: 'Call', indiamart: 'IM', instagram: 'IG', facebook: 'FB' }[r.source] || (SOURCES[r.source] || '').slice(0, 5)}</span>${r.priority === 'hot' && html`<span title="Hot">🔥</span>`}<b>${inr(r.value, 1)}</b></div>
         ${user.role === 'owner' && r.owner_name && html`<small class="own">${r.owner_name}</small>`}</a>`)}
@@ -144,6 +145,7 @@ export function LeadDetail({ id, user, mobile }) {
   const users = useApi(user.role === 'owner' ? 'users' : null);
   const [fu, bindFu, setFu] = useForm({ due_at: localInput(new Date(Date.now() + 864e5)), type: 'call', note: '', auto_nudge: true });
   const [note, setNote] = useState(''); const [edit, setEdit] = useState(false);
+  const [doneFu, setDoneFu] = useState(null);
   const act = async (type, body, extra) => { await run(() => api(`leads/${id}/activity`, { body: { type, body, close_followups: true, ...extra } })); q.reload(); };
   return html`<${Load} q=${q}>${(d) => { const L = d.lead; const tel = 'tel:+' + String(L.phone || '').replace(/\D/g, '');
     return html`<div>
@@ -162,6 +164,7 @@ export function LeadDetail({ id, user, mobile }) {
           <div><small>Value</small><b>${inr(L.value)}</b></div>${L.utm && (L.utm.utm_source || L.utm.gclid || L.utm.fbclid) && html`<div><small>Campaign</small><b>${[L.utm.utm_source, L.utm.utm_medium, L.utm.utm_campaign].filter(Boolean).join(' / ') || (L.utm.gclid ? 'Google Ads click' : 'Facebook ad click')}</b></div>`}${L.page_url && html`<div><small>Enquiry page</small><b class="clip1"><a class="t-blue" target="_blank" href=${L.page_url}>${L.page_url.replace(/^https?:\/\/[^/]+/, '') || '/'}</a></b></div>`}${L.quantity && html`<div><small>Quantity</small><b>${L.quantity}</b></div>`}</div>
           <div class="row gap mt"><a class="btn b-ghost" href=${tel} onClick=${() => act('call', 'Called customer')}><${Ic} n="phone" s=${16}/> Call</a>
             <a class="btn b-wa" href=${waLink(L.phone, leadReply(L))} target="_blank" onClick=${() => act('whatsapp', 'WhatsApp opened')}><${Ic} n="wa" s=${16}/> WhatsApp</a>
+            <${WaTemplateBtn} leadId=${id} phone=${L.phone} onSent=${(t) => act('whatsapp', 'WhatsApp: ' + t)}/>
             <${Btn} kind="navy" icon="pin" onClick=${() => act('visit', 'Site visit done')}>Visit</${Btn}><${Btn} kind="ghost" sm icon="edit" onClick=${() => setEdit(true)}>Edit</${Btn}></div>`}
         </div>
         <div class="card pad"><h3>Schedule follow-up</h3>
@@ -169,7 +172,9 @@ export function LeadDetail({ id, user, mobile }) {
           <${F} l="Note" full><input ...${bindFu('note')} placeholder="Confirm brand & installation date"/></${F}></div>
           <label class="chk"><input type="checkbox" ...${bindFu('auto_nudge', 'check')}/> Auto WhatsApp reminder to customer if no reply in 24 h</label>
           <${Btn} onClick=${async () => { await run(() => api(`leads/${id}/followups`, { body: { ...fu, due_at: new Date(fu.due_at).toISOString() } }), 'Follow-up scheduled'); setFu(f => ({ ...f, note: '' })); q.reload(); }}>Save</${Btn}>
-          ${d.followups.filter(f => !f.done).map(f => html`<div class="lrow"><div><b>${dt(f.due_at, 1)} · ${f.type}</b><small>${f.note || ''}</small></div><${Btn} sm kind="ghost" icon="check" onClick=${async () => { await run(() => patch('followups/' + f.id, { done: true })); q.reload(); }}>Done</${Btn}></div>`)}
+          ${d.followups.filter(f => !f.done).map(f => html`<div class="lrow"><div><b>${dt(f.due_at, 1)} · ${f.type}</b><small>${f.note || ''}</small></div><${Btn} sm kind="ghost" icon="check" onClick=${() => setDoneFu({ ...f, name: L.name, phone: L.phone })}>Done</${Btn}></div>`)}
+          ${d.followups.filter(f => f.done).length > 0 && html`<details class="fu-hist"><summary>Follow-up history (${d.followups.filter(f => f.done).length})</summary>${d.followups.filter(f => f.done).map(f => html`<div class="lrow"><div><b>${dt(f.done_at || f.due_at, 1)} · ${f.type}${f.result ? ' · ' + (FU_RESULTS[f.result] || f.result) : ''}</b><small>${f.outcome || f.note || ''}</small></div></div>`)}</details>`}
+          ${doneFu && html`<${FollowupDone} f=${doneFu} onClose=${() => setDoneFu(null)} onDone=${() => { setDoneFu(null); q.reload(); }}/>`}
         </div>
         ${d.quotations.length > 0 && html`<div class="card pad"><h3>Quotations</h3>${d.quotations.map(x => html`<a class="lrow" href=${'#/quotations/' + x.id}><div><b>${x.number}</b><small>${dt(x.created_at)} · opened ${x.opened_count}×</small></div><div class="r"><b>${inr(x.total)}</b><${Badge} s=${x.status}/></div></a>`)}</div>`}
       </div>
@@ -193,14 +198,64 @@ function EditLead({ L, onDone }) {
 
 // ================= Follow-ups =================
 export function Followups({ user }) {
-  const q = useApi('followups');
-  const [tab, setTab] = useState('today');
+  const q = useApi('followups'); const hist = useApi('followups/history');
+  const [tab, setTab] = useState('today'); const [doneFu, setDoneFu] = useState(null);
   const now = new Date(); const eod = new Date(); eod.setHours(23, 59, 59);
-  return html`<div><div class="ph"><h1>Follow-ups</h1><${Tabs} tabs=${[['overdue', 'Overdue'], ['today', 'Today'], ['upcoming', 'Upcoming'], ['all', 'All']]} cur=${tab} onChange=${setTab}/></div>
-  <${Load} q=${q}>${(rows) => { const f = rows.filter(r => { const d = new Date(r.due_at); return tab === 'all' || (tab === 'overdue' ? d < now : tab === 'today' ? d >= now && d <= eod || (d < now && false) : d > eod); });
+  return html`<div><div class="ph"><h1>Follow-ups</h1><${Tabs} tabs=${[['overdue', 'Overdue'], ['today', 'Today'], ['upcoming', 'Upcoming'], ['all', 'All open'], ['done', 'Done (history)']]} cur=${tab} onChange=${setTab}/></div>
+  ${tab === 'done' ? html`<${Load} q=${hist}>${(rows) => html`<div class="card"><table class="tbl"><thead><tr><th>Done on</th><th>Lead</th><th>Type</th><th>Result</th><th>What was discussed</th>${user.role === 'owner' && html`<th>By</th>`}</tr></thead><tbody>
+    ${rows.length ? rows.map(r => html`<tr><td>${dt(r.done_at || r.due_at, 1)}</td><td><a href=${'#/leads/' + r.lead_id}><b>${r.name}</b></a><small>${r.need || ''}</small></td><td>${r.type}</td><td>${r.result ? html`<${Badge} s=${r.result === 'won' ? 'won' : r.result === 'lost' ? 'lost' : 'pending'}>${FU_RESULTS[r.result] || r.result}<//>` : '—'}</td><td>${r.outcome || '—'}</td>${user.role === 'owner' && html`<td>${r.uname}</td>`}</tr>`) : html`<tr><td colspan="6"><${Empty}>No completed follow-ups yet<//></td></tr>`}</tbody></table></div>`}<//>`
+  : html`<${Load} q=${q}>${(rows) => { const f = rows.filter(r => { const d = new Date(r.due_at); return tab === 'all' || (tab === 'overdue' ? d < now : tab === 'today' ? d >= now && d <= eod : d > eod); });
     return html`<div class="card"><table class="tbl"><thead><tr><th>Due</th><th>Lead</th><th>Need</th><th>Type</th><th>Note</th>${user.role === 'owner' && html`<th>Salesperson</th>`}<th></th></tr></thead><tbody>
     ${f.length ? f.map(r => html`<tr><td class=${new Date(r.due_at) < now ? 't-red' : ''}><b>${dt(r.due_at, 1)}</b></td><td><a href=${'#/leads/' + r.lead_id}><b>${r.name}</b></a><small>${r.phone ? '+' + r.phone : ''}</small></td><td>${r.need}</td><td>${r.type}</td><td>${r.note}</td>${user.role === 'owner' && html`<td>${r.uname}</td>`}
-      <td class="nowrap"><a class="btn b-ghost sm" href=${'tel:+' + r.phone}><${Ic} n="phone" s=${14}/></a> <a class="btn b-wa sm" target="_blank" href=${waLink(r.phone)}><${Ic} n="wa" s=${14}/></a> <${Btn} sm kind="ghost" icon="check" onClick=${async () => { const o = prompt('Outcome (optional)', ''); if (o === null) return; await run(() => patch('followups/' + r.id, { done: true, outcome: o })); q.reload(); }}>Done</${Btn}></td></tr>`) : html`<tr><td colspan="7"><${Empty}>Nothing here 🎉<//></td></tr>`}</tbody></table></div>`; }}<//></div>`;
+      <td class="nowrap"><a class="btn b-ghost sm" href=${'tel:+' + r.phone}><${Ic} n="phone" s=${14}/></a> <${WaTemplateBtn} leadId=${r.lead_id} phone=${r.phone} kind="followup" sm/> <${Btn} sm kind="ghost" icon="check" onClick=${() => setDoneFu(r)}>Done</${Btn}></td></tr>`) : html`<tr><td colspan="7"><${Empty}>Nothing here 🎉<//></td></tr>`}</tbody></table></div>`; }}<//>`}
+  ${doneFu && html`<${FollowupDone} f=${doneFu} onClose=${() => setDoneFu(null)} onDone=${() => { setDoneFu(null); q.reload(); hist.reload(); }}/>`}</div>`;
+}
+export const FU_RESULTS = { interested: 'Interested', negotiating: 'Negotiating / revise quote', call_later: 'Call later', not_reachable: 'Not reachable', won: 'Order confirmed (won)', lost: 'Not interested (lost)' };
+// Close a follow-up: what was discussed, the result, and when to follow up next — in one step
+export function FollowupDone({ f, onClose, onDone }) {
+  const plus = (days) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(11, 0, 0, 0); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
+  const [v, setV] = useState({ outcome: '', result: 'interested', next: true, next_due_at: plus(2), next_type: f.type || 'call', next_note: '' });
+  const set = (k, x) => setV(o => ({ ...o, [k]: x }));
+  const closing = v.result === 'won' || v.result === 'lost';
+  const save = async () => {
+    if (!v.outcome.trim()) return toast('Write what was discussed', 'err');
+    await run(() => patch('followups/' + f.id, { done: true, outcome: v.outcome, result: v.result, next_due_at: v.next && !closing ? new Date(v.next_due_at).toISOString() : null, next_type: v.next_type, next_note: v.next_note }), 'Follow-up saved');
+    onDone();
+  };
+  return html`<${Modal} title=${'Follow-up done — ' + (f.name || '')} onClose=${onClose} foot=${html`<${Btn} onClick=${save}>Save</${Btn}>`}>
+    <div class="form2"><${F} l="What was discussed? *" full><textarea rows="3" value=${v.outcome} onInput=${(e) => set('outcome', e.target.value)} placeholder="e.g. Customer saw the quotation, wants 2 extra cameras & 10% discount"></textarea></${F}>
+      <div class="full chips quick-out">${['Quotation seen, will confirm', 'Asked for discount', 'Wants revised quotation', 'Budget not approved yet', 'Call after 2 days', 'Phone not picked'].map(t => html`<button type="button" class="chip" onClick=${() => set('outcome', v.outcome ? v.outcome + '. ' + t : t)}>${t}</button>`)}</div>
+      <${F} l="Result" full><div class="seg">${Object.entries(FU_RESULTS).map(([k, l]) => html`<button type="button" class=${v.result === k ? 'on' : ''} onClick=${() => set('result', k)}>${l}</button>`)}</div></${F}></div>
+    ${closing ? html`<p class="note">${v.result === 'won' ? 'Lead will be marked WON — create the order from its quotation.' : 'Lead will be marked LOST with this reason.'}</p>` : html`<label class="chk mt"><input type="checkbox" checked=${v.next} onChange=${(e) => set('next', e.target.checked)}/> <b>Schedule next follow-up</b></label>
+      ${v.next && html`<div class="form2"><${F} l="When"><input type="datetime-local" value=${v.next_due_at} onInput=${(e) => set('next_due_at', e.target.value)}/></${F}>
+        <${F} l="Type"><select value=${v.next_type} onChange=${(e) => set('next_type', e.target.value)}><option value="call">Call</option><option value="whatsapp">WhatsApp</option><option value="visit">Visit</option><option value="demo">Demo</option><option value="email">Email</option></select></${F}>
+        <div class="full chips">${[['Tomorrow', 1], ['2 days', 2], ['3 days', 3], ['1 week', 7], ['15 days', 15]].map(([l, n]) => html`<button type="button" class="chip" onClick=${() => set('next_due_at', plus(n))}>${l}</button>`)}</div>
+        <${F} l="Note for next time" full><input value=${v.next_note} onInput=${(e) => set('next_note', e.target.value)} placeholder="e.g. Share revised quote with 2 extra cameras"/></${F}></div>`}`}<//>`;
+}
+// WhatsApp with a saved template (quick replies / follow-up templates), filled with lead + quotation details
+export function WaTemplateBtn({ leadId, phone, kind, sm, onSent }) {
+  const [open, setOpen] = useState(false); const [list, setList] = useState(null);
+  const load = async () => { setOpen(!open); if (!list) { const all = await api('/api/templates'); setList(kind ? [...all.filter(t => t.kind === kind), ...all.filter(t => t.kind !== kind)] : all); } };
+  const pick = async (t) => { setOpen(false); const f = await api('/api/templates/' + t.id + '/fill', { body: { lead_id: leadId, phone } }); if (f.needs_quote && !f.has_quote) toast('No quotation found for this lead — quotation lines were left out', 'warn'); openExternal(waLink(f.phone || phone, f.text)); onSent && onSent(t.title); };
+  return html`<span class="tplbtn"><button class=${'btn b-wa' + (sm ? ' sm' : '')} title="WhatsApp with a template" onClick=${load}><${Ic} n="wa" s=${sm ? 14 : 16}/>${sm ? '' : ' Template'} ▾</button>
+    ${open && html`<div class="tpl-menu" onMouseLeave=${() => setOpen(false)}>${!list ? html`<div class="muted small pad">Loading…</div>` : list.map(t => html`<button onClick=${() => pick(t)}><b>${t.title}</b><small>${t.kind === 'followup' ? 'Follow-up' : 'Quick reply'}</small></button>`)}<a href="#/templates">⚙ Manage templates</a></div>`}</span>`;
+}
+// Settings › Message templates — quick replies and follow-up templates (create / edit / switch off)
+export function Templates({ user }) {
+  const q = useApi('/api/templates?all=1'); const [ed, setEd] = useState(null);
+  const PH = ['name', 'company', 'need', 'quote_no', 'quote_total', 'quote_date', 'quote_valid', 'quote_link', 'my_name', 'my_phone', 'company_name', 'address', 'site', 'bank'];
+  const save = async () => { if (ed.id) await run(() => put('/api/templates/' + ed.id, ed), 'Saved'); else await run(() => api('/api/templates', { body: ed }), 'Template added'); setEd(null); q.reload(); };
+  return html`<div><div class="ph"><h1>WhatsApp templates</h1><div class="row gap"><${Btn} kind="ghost" icon="plus" onClick=${() => setEd({ kind: 'quick', title: '', body: '' })}>Quick reply</${Btn}><${Btn} icon="plus" onClick=${() => setEd({ kind: 'followup', title: '', body: '' })}>Follow-up template</${Btn}></div></div>
+    <p class="muted">Used from the WhatsApp inbox (quick replies), the lead page and Follow-ups (▾ Template). Words in {curly brackets} are filled automatically from the lead and its latest quotation.</p>
+    <${Load} q=${q}>${(rows) => html`<div class="g2c">${[['followup', 'Follow-up templates'], ['quick', 'Quick replies']].map(([k, l]) => html`<div class="card pad"><h3>${l}</h3>
+      ${rows.filter(t => t.kind === k).map(t => html`<div class=${'tpl-row' + (t.active ? '' : ' off')}><div class="grow"><b>${t.title}</b><small>${t.body}</small></div>
+        <label class="switch"><input type="checkbox" checked=${t.active} onChange=${async () => { await put('/api/templates/' + t.id, { active: !t.active }); q.reload(); }}/><span></span></label>
+        <button class="icbtn" onClick=${() => setEd({ ...t })}><${Ic} n="edit" s=${15}/></button><button class="icbtn" onClick=${async () => { if (confirm('Delete “' + t.title + '”?')) { await run(() => del('/api/templates/' + t.id), 'Deleted'); q.reload(); } }}><${Ic} n="trash" s=${15}/></button></div>`)}</div>`)}</div>`}<//>
+    ${ed && html`<${Modal} title=${(ed.id ? 'Edit ' : 'New ') + (ed.kind === 'followup' ? 'follow-up template' : 'quick reply')} onClose=${() => setEd(null)} foot=${html`<${Btn} onClick=${save}>Save</${Btn}>`}>
+      <div class="form2"><${F} l="Name (shown in the menu)" full><input value=${ed.title} onInput=${(e) => setEd({ ...ed, title: e.target.value })} placeholder="e.g. Quotation update"/></${F}>
+      <${F} l="Type"><select value=${ed.kind} onChange=${(e) => setEd({ ...ed, kind: e.target.value })}><option value="followup">Follow-up template</option><option value="quick">Quick reply</option></select></${F}>
+      <${F} l="Message" full><textarea rows="7" value=${ed.body} onInput=${(e) => setEd({ ...ed, body: e.target.value })} placeholder="Namaste {name} ji, ..."></textarea></${F}></div>
+      <p class="small muted">Insert: ${PH.map(x => html`<button type="button" class="chip sm" onClick=${() => setEd(o => ({ ...o, body: (o.body || '') + '{' + x + '}' }))}>{${x}}</button> `)}</p><//>`}</div>`;
 }
 
 // ================= Customers =================

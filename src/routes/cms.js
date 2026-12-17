@@ -236,6 +236,10 @@ r.put('/dealers/:id', h(async (req, res) => {
   }
   const u = await one(`UPDATE dealers SET status=coalesce($2,status), payment_terms=coalesce($3,payment_terms), notes=coalesce($4,notes), customer_id=$5, firm=coalesce($6,firm), gstin=coalesce($7,gstin) WHERE id=$1 RETURNING id,firm,status`, [cur.id, d.status || null, d.payment_terms || null, d.notes, customer, d.firm || null, d.gstin || null]);
   if (d.password) await q('UPDATE dealers SET password_hash=$2 WHERE id=$1', [cur.id, await hash(String(d.password))]);
+  if (d.status === 'approved' && cur.status !== 'approved' && cur.email) {
+    const s = await getSettings(); const url = `${(s.public_url || '').replace(/\/$/, '')}/dealer/login`;
+    require('../notify').customerEmail('dealer', cur.email, `Your dealer account is approved — ${s.company_name || 'IT Paradise'}`, `Dear ${cur.name || cur.firm},\n\nYour dealer account for ${cur.firm} is now approved. Log in to see dealer prices and place orders online: ${url}\n\nLogin email: ${cur.email}\n\nRegards,\n${s.company_name || 'IT Paradise'}`, null, { button: { label: 'Dealer login', url } }).catch(() => {});
+  }
   if (d.status === 'approved' && cur.status !== 'approved' && cur.phone) {
     const { sendWhatsApp } = require('../notify'); const s = await getSettings();
     sendWhatsApp(cur.phone, { text: `Namaste ${cur.name || cur.firm} ji 🙏 Your dealer account with ${s.company_name || 'IT Paradise'} is approved. Login to see dealer prices and place orders: ${(s.public_url || '')}/dealer/login` }).catch(() => {});

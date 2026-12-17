@@ -37,6 +37,12 @@ r.get('/me', h(async (req, res) => {
   const policy_pending = pv && req.user.role !== 'owner' && s.employee_policy ? !(await one('SELECT 1 FROM policy_acceptances WHERE user_id=$1 AND version=$2', [req.user.id, pv])) : false;
   res.json({ user: req.user, attendance: att, policy_pending, company: s.company_name || 'IT PARADISE', wa_ready: !!(s.wa_token && s.wa_phone_id) });
 }));
+r.patch('/me', h(async (req, res) => { // own profile — name & mobile are printed on quotations and messages
+  const d = req.body; if (d.name != null && !String(d.name).trim()) return res.status(400).json({ error: 'Name required' });
+  const u = await one('UPDATE users SET name=coalesce($2,name), phone=coalesce($3,phone), designation=coalesce($4,designation) WHERE id=$1 RETURNING id,name,email,phone,role,designation', [req.user.id, d.name ? String(d.name).trim() : null, d.phone != null ? (normPhone(d.phone) || d.phone) : null, d.designation != null ? d.designation : null]);
+  res.json(u);
+}));
+r.get('/me/profile', h(async (req, res) => res.json(await one('SELECT id,name,email,phone,role,designation FROM users WHERE id=$1', [req.user.id]))));
 r.post('/me/password', h(async (req, res) => {
   if (String(req.body.password || '').length < 6) return res.status(400).json({ error: 'Min 6 characters' });
   await q('UPDATE users SET password_hash=$2 WHERE id=$1', [req.user.id, await hash(req.body.password)]);
@@ -199,7 +205,7 @@ r.patch('/leads/:id', OS, h(async (req, res) => {
   const fields = ['name', 'company', 'phone', 'email', 'city', 'need', 'category', 'quantity', 'budget', 'stage', 'priority', 'value', 'lost_reason', 'score'];
   if (req.user.role === 'owner') fields.push('owner_id');
   const set = [], p = [lead.id];
-  for (const f of fields) if (f in req.body) { p.push(req.body[f] === '' ? null : req.body[f]); set.push(`${f}=?`); }
+  for (const f of fields) if (f in req.body) { p.push(req.body[f] === '' ? null : req.body[f]); set.push(`${f}=$${p.length}`); }
   if (!set.length) return res.json(lead);
   const upd = await one(`UPDATE leads SET ${set.join(',')}, updated_at=now() WHERE id=$1 RETURNING *`, p);
   if (req.body.stage && req.body.stage !== lead.stage) {
@@ -244,10 +250,27 @@ r.get('/followups', OS, h(async (req, res) => {
 r.patch('/followups/:id', OS, h(async (req, res) => {
   const f = await one('SELECT * FROM followups WHERE id=$1', [req.params.id]);
   if (!f || (req.user.role === 'sales' && f.user_id !== req.user.id)) return res.status(403).json({ error: 'Not permitted' });
-  const u = await one('UPDATE followups SET done=coalesce($2,done), done_at=CASE WHEN $2 THEN now() END, due_at=coalesce($3,due_at), reminded=CASE WHEN $3 IS NOT NULL THEN false ELSE reminded END WHERE id=$1 RETURNING *',
-    [f.id, req.body.done == null ? null : !!req.body.done, req.body.due_at || null]);
-  if (req.body.done) await addActivity(f.lead_id, 'system', `Follow-up done${req.body.outcome ? ': ' + req.body.outcome : ''}`, req.user.id);
-  res.json(u);
+  const b = req.body;
+  const u = await one(`UPDATE followups SET done=coalesce($2,done), done_at=CASE WHEN $2 THEN now() ELSE done_at END, due_at=coalesce($3,due_at), reminded=CASE WHEN $3 IS NOT NULL THEN false ELSE reminded END,
+      outcome=coalesce($4,outcome), result=coalesce($5,result), done_by=CASE WHEN $2 THEN $6 ELSE done_by END WHERE id=$1 RETURNING *`,
+    [f.id, b.done == null ? null : !!b.done, b.due_at || null, b.outcome ? String(b.outcome).slice(0, 1000) : null, b.result || null, req.user.id]);
+  const RES = { interested: 'Interested', not_reachable: 'Not reachable', call_later: 'Call later', negotiating: 'Negotiating / revise quote', won: 'Order confirmed', lost: 'Not interested / lost' };
+  if (b.done) await addActivity(f.lead_id, 'followup', `Follow-up done (${f.type})${b.result ? ' — ' + (RES[b.result] || b.result) : ''}${b.outcome ? ': ' + b.outcome : ''}`, req.user.id);
+  let next = null;
+  if (b.next_due_at) { // schedule the next follow-up in the same step
+    next = await one('INSERT INTO followups(lead_id,user_id,due_at,type,note,auto_nudge) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [f.lead_id, f.user_id || req.user.id, b.next_due_at, b.next_type || f.type || 'call', b.next_note || null, b.auto_nudge !== false]);
+    await q('UPDATE leads SET next_followup_at=$2, updated_at=now() WHERE id=$1', [f.lead_id, b.next_due_at]);
+    await addActivity(f.lead_id, 'system', `Next follow-up: ${new Date(b.next_due_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · ${b.next_type || f.type || 'call'}${b.next_note ? ' — ' + b.next_note : ''}`, req.user.id);
+  } else if (b.done) {
+    const nx = await one('SELECT min(due_at) d FROM followups WHERE lead_id=$1 AND NOT done', [f.lead_id]);
+    await q('UPDATE leads SET next_followup_at=$2 WHERE id=$1', [f.lead_id, nx ? nx.d : null]);
+  }
+  if (b.result === 'won' || b.result === 'lost') await q(`UPDATE leads SET stage=$2, lost_reason=CASE WHEN $2='lost' THEN coalesce($3,lost_reason) ELSE lost_reason END, updated_at=now() WHERE id=$1`, [f.lead_id, b.result, b.lost_reason || b.outcome || null]);
+  res.json({ ...u, next });
+}));
+r.get('/followups/history', OS, h(async (req, res) => {
+  const mine = req.user.role === 'sales' ? `AND f.user_id=${req.user.id}` : '';
+  res.json(await q(`SELECT f.*, l.name, l.phone, l.need, u.name uname FROM followups f JOIN leads l ON l.id=f.lead_id LEFT JOIN users u ON u.id=coalesce(f.done_by,f.user_id) WHERE f.done ${mine} ORDER BY f.done_at DESC NULLS LAST LIMIT 300`));
 }));
 
 // ---------- WhatsApp / omni inbox ----------
@@ -265,8 +288,8 @@ r.get('/inbox/:phone', OS, h(async (req, res) => {
   if (req.user.role === 'sales' && (!lead || lead.owner_id !== req.user.id)) return res.status(403).json({ error: 'Chat belongs to another salesperson' });
   const msgs = await q('SELECT m.*, u.name uname FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.phone=$1 ORDER BY m.id', [phone]);
   await q(`UPDATE messages SET read=true WHERE phone=$1 AND direction='in'`, [phone]);
-  const quick = (await getSettings()).quick_replies;
-  res.json({ lead, messages: msgs, quick_replies: quick ? JSON.parse(quick) : [] });
+  const quick = await q(`SELECT id, title FROM msg_templates WHERE active AND kind='quick' ORDER BY sort, id`).catch(() => []);
+  res.json({ lead, messages: msgs, quick_replies: quick });
 }));
 r.post('/inbox/:phone', OS, h(async (req, res) => {
   const phone = normPhone(req.params.phone);
@@ -303,7 +326,7 @@ r.post('/customers', OS, h(async (req, res) => {
 r.patch('/customers/:id', OS, h(async (req, res) => {
   const d = req.body; const f = ['name', 'company', 'phone', 'email', 'city', 'address', 'gstin', 'type', 'contact_person', 'state', 'pincode', 'pan', 'tally_name'];
   const set = [], p = [req.params.id];
-  for (const k of f) if (k in d) { p.push(k === 'phone' ? normPhone(d[k]) : d[k]); set.push(`${k}=?`); }
+  for (const k of f) if (k in d) { p.push(k === 'phone' ? normPhone(d[k]) : d[k]); set.push(`${k}=$${p.length}`); }
   res.json(set.length ? await one(`UPDATE customers SET ${set.join(',')} WHERE id=$1 RETURNING *`, p) : {});
 }));
 r.get('/customers/:id', OS, h(async (req, res) => {
@@ -330,7 +353,7 @@ r.get('/customers/:id', OS, h(async (req, res) => {
 // ---------- Products (read for all roles) ----------
 r.get('/products', h(async (req, res) => {
   const s = `%${req.query.q || ''}%`;
-  const cols = req.user.role === 'owner' ? 'p.*' : 'p.id,p.name,p.sku,p.price,p.mrp,p.gst_rate,p.stock,p.reserved,p.art,p.image_ids,p.category_id,p.warranty_months';
+  const cols = req.user.role === 'owner' ? 'p.*' : 'p.id,p.name,p.sku,p.price,p.mrp,p.gst_rate,p.stock,p.reserved,p.art,p.image_ids,p.category_id,p.warranty_months,p.unit';
   res.json(await q(`SELECT ${cols}, c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.name ILIKE $1 OR p.sku ILIKE $1 ORDER BY p.best_seller DESC, p.name LIMIT 200`, [s]));
 }));
 
@@ -351,7 +374,7 @@ r.delete('/quote-templates/:id', OS, h(async (req, res) => { const t = await one
 r.get('/quote-lines', OS, h(async (req, res) => {
   const term = String(req.query.q || '').trim(); if (term.length < 1) return res.json([]);
   const lines = await q(`SELECT 'line' kind, id, description, rate, gst_rate, hsn, uses FROM quote_lines WHERE description ILIKE $1 ORDER BY (description ILIKE $2) DESC, uses DESC, last_used DESC LIMIT 8`, ['%' + term + '%', term + '%']);
-  const prods = await q(`SELECT 'product' kind, id product_id, name description, price rate, gst_rate, hsn, sku, stock, reserved FROM products WHERE (name ILIKE $1 OR sku ILIKE $1 OR model ILIKE $1) ORDER BY (name ILIKE $2) DESC, name LIMIT 6`, ['%' + term + '%', term + '%']);
+  const prods = await q(`SELECT 'product' kind, id product_id, name description, price rate, gst_rate, hsn, sku, stock, reserved, unit FROM products WHERE (name ILIKE $1 OR sku ILIKE $1 OR model ILIKE $1) ORDER BY (name ILIKE $2) DESC, name LIMIT 6`, ['%' + term + '%', term + '%']);
   res.json([...lines, ...prods]);
 }));
 r.delete('/quote-lines/:id', OS, h(async (req, res) => { await q('DELETE FROM quote_lines WHERE id=$1', [req.params.id]); res.json({ ok: true }); }));
@@ -424,8 +447,8 @@ r.post('/quotations/:id/send', OS, h(async (req, res) => { await quoteChecked(re
 r.post('/quotations/:id/status', OS, h(async (req, res) => {
   const qt = await quoteChecked(req, req.params.id);
   if (!['accepted', 'rejected'].includes(req.body.status)) return res.status(400).json({ error: 'Bad status' });
-  await q('UPDATE quotations SET status=$2 WHERE id=$1', [qt.id, req.body.status]);
-  if (qt.lead_id) await addActivity(qt.lead_id, 'quote', `Customer ${req.body.status} ${qt.number}`, req.user.id);
+  await q('UPDATE quotations SET status=$2, lost_reason=CASE WHEN $2=\'rejected\' THEN $3 ELSE NULL END WHERE id=$1', [qt.id, req.body.status, req.body.reason ? String(req.body.reason).slice(0, 300) : null]);
+  if (qt.lead_id) await addActivity(qt.lead_id, 'quote', `Customer ${req.body.status} ${qt.number}${req.body.reason ? ' — reason: ' + req.body.reason : ''}`, req.user.id);
   if (req.body.status === 'accepted' && (await W.isOn('quote_to_order'))) return res.json({ order: await W.convertToOrder(qt.id, req.user) });
   if (req.body.status === 'rejected' && qt.lead_id) await q(`UPDATE leads SET stage='negotiation' WHERE id=$1 AND stage='quotation'`, [qt.lead_id]);
   res.json({ ok: true });
@@ -519,12 +542,24 @@ r.post('/payments', h(async (req, res) => {
   res.json(p);
 }));
 r.post('/payments/remind/:invoiceId', OS, h(async (req, res) => {
-  const i = await one('SELECT i.*, c.name, c.phone FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.id=$1', [req.params.invoiceId]);
+  const i = await one('SELECT i.*, c.name, c.phone, c.email FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.id=$1', [req.params.invoiceId]);
   if (!i) return res.status(404).json({ error: 'Not found' });
   const s = await getSettings();
   const od = Math.floor((Date.now() - new Date(i.due_date)) / 864e5);
   const text = `🙏 Namaste ${i.name} ji, invoice ${i.number} ka ${W.inr(i.total - i.paid)} ${od > 0 ? od + ' din se pending hai' : 'due hai'}. Pay karein: ${await W.payLink(i.order_id)} (UPI / card / netbanking) — ${s.company_name || 'IT Paradise'}`;
+  const payUrl = await W.payLink(i.order_id);
+  if (i.email) require('../notify').customerEmail('payment', i.email, `Payment reminder — invoice ${i.number} (${W.inr(i.total - i.paid)})`,
+    `Dear ${i.name},\n\nThis is a gentle reminder that ${W.inr(i.total - i.paid)} is ${od > 0 ? 'overdue by ' + od + ' days' : 'due'} on invoice ${i.number}.\nYou can pay securely online (UPI / card / netbanking): ${payUrl}\n\nPlease ignore if already paid.\n\nRegards,\n${s.company_name || 'IT Paradise'}`, null, { button: { label: 'Pay now', url: payUrl } }).catch(() => {});
   res.json(await sendWhatsApp(i.phone, { text }, { userId: req.user.id }));
+}));
+r.post('/invoices/:id/email', OS, h(async (req, res) => { // GST invoice PDF to the customer by email
+  const i = await one('SELECT i.*, c.name, c.email FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.id=$1', [req.params.id]);
+  if (!i) return res.status(404).json({ error: 'Not found' });
+  const to = req.body.to || i.email; if (!to) return res.status(400).json({ error: 'No email address for this customer — add it in the customer master' });
+  const s = await getSettings(); const buf = await pdf.toBuffer(pdf.invoicePdf, i.id).catch(() => null);
+  const r = await require('../notify').sendEmail(to, `Invoice ${i.number} — ${s.company_name || 'IT Paradise'}`, `Dear ${i.name},\n\nPlease find attached invoice ${i.number} for ${W.inr(i.total)}.${+i.total - +i.paid > 0 ? '\nBalance due: ' + W.inr(i.total - i.paid) + '. Pay online: ' + await W.payLink(i.order_id) : ''}\n\nThank you for your business.\n${req.user.name}\n${s.company_name || 'IT Paradise'}`,
+    buf ? [{ filename: `Invoice ${i.number}.pdf`, content: buf, contentType: 'application/pdf' }] : null, { replyTo: req.user.email });
+  res.json(r);
 }));
 r.get('/payments/:id/receipt', OS, h(async (req, res) => pdf.receiptPdf(res, req.params.id)));
 
@@ -645,6 +680,21 @@ r.post('/jobs', OS, h(async (req, res) => {
   await audit(req, 'create', 'job', j.id);
   res.json(j);
 }));
+r.post('/jobs/:id/notify-customer', h(async (req, res) => { // ticket details to the customer on WhatsApp (asked after creating a ticket)
+  const j = await jobChecked(req, req.params.id);
+  const c = j.customer_id ? await one('SELECT name, phone FROM customers WHERE id=$1', [j.customer_id]) : null;
+  const phone = j.phone || (c && c.phone); if (!phone) return res.status(400).json({ error: 'No mobile number on this ticket' });
+  const s = await getSettings(); const base = String(s.public_url || '').replace(/\/$/, '');
+  const tech = j.technician_id ? await one('SELECT name, phone FROM users WHERE id=$1', [j.technician_id]) : null;
+  const when = j.scheduled_at ? new Date(j.scheduled_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const text = [`Namaste ${c ? c.name : ''} ji 🙏`, `Aapka service ticket register ho gaya hai.`, ``, `🎫 Ticket no: *${j.number}*`, `🛠 Problem: ${j.issue || j.title || '-'}`,
+    j.coverage && j.coverage !== 'paid' ? `✅ Coverage: ${j.coverage === 'amc' ? 'AMC' : 'Warranty'}` : '', tech ? `👨‍🔧 Technician: ${tech.name}${tech.phone ? ' (+' + tech.phone + ')' : ''}` : '', when ? `📅 Visit: ${when}` : '',
+    j.track_token && base ? `📍 Status track karein: ${base}/track/${j.track_token}` : '', ``, `— ${s.company_name || 'IT PARADISE'}${s.phone_service || s.phone_sales ? ' · ' + (s.phone_service || s.phone_sales) : ''}`].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n').replace(/\n{3,}/g, '\n\n');
+  const r = await require('../notify').sendWhatsApp(phone, text, { userId: req.user.id });
+  const ce = j.customer_id ? await one('SELECT email FROM customers WHERE id=$1', [j.customer_id]) : null;
+  if (ce && ce.email) require('../notify').customerEmail('ticket', ce.email, `Service ticket ${j.number} registered — ${s.company_name || 'IT Paradise'}`, text.replace(/\*/g, ''), null, j.track_token && base ? { button: { label: 'Track ticket status', url: `${base}/track/${j.track_token}` } } : {}).catch(() => {});
+  res.json({ ...r, text, phone });
+}));
 r.post('/jobs/:id/status', h(async (req, res) => {
   const j = await jobChecked(req, req.params.id);
   const st = req.body.status;
@@ -689,7 +739,7 @@ r.patch('/jobs/:id', h(async (req, res) => {
   const j = await jobChecked(req, req.params.id);
   const d = req.body; const set = [], p = [j.id];
   const allowed = req.user.role === 'tech' ? ['status', 'checklist', 'notes', 'location', 'device'] : ['status', 'checklist', 'notes', 'technician_id', 'scheduled_at', 'coverage', 'title', 'issue', 'address', 'location', 'priority', 'estimate', 'device'];
-  for (const k of allowed) if (k in d) { p.push(k === 'checklist' ? JSON.stringify(d[k]) : (d[k] === '' ? null : d[k])); set.push(`${k}=?`); }
+  for (const k of allowed) if (k in d) { p.push(k === 'checklist' ? JSON.stringify(d[k]) : (d[k] === '' ? null : d[k])); set.push(`${k}=$${p.length}`); }
   if (req.user.role === 'tech' && d.status && !['on_the_way', 'in_progress', 'assigned'].includes(d.status)) return res.status(400).json({ error: 'Use Complete job to finish' });
   if ('technician_id' in d && d.technician_id && j.status === 'open') set.push(`status='assigned'`);
   const u = set.length ? await one(`UPDATE jobs SET ${set.join(',')} WHERE id=$1 RETURNING *`, p) : j;
@@ -741,7 +791,7 @@ r.patch('/amcs/:id', OS, h(async (req, res) => {
 }));
 
 // ---------- Team, targets & tasks ----------
-r.get('/users', h(async (req, res) => res.json(await q(`SELECT id,name,role,phone,email,active,categories,target FROM users ${req.user.role === 'owner' ? '' : 'WHERE active'} ORDER BY role,name`))));
+r.get('/users', h(async (req, res) => res.json(await q(`SELECT id,name,role,phone,email,active,categories,target FROM users WHERE deleted_at IS NULL ${req.user.role === 'owner' ? '' : 'AND active'} ORDER BY role,name`))));
 r.post('/users', OWNER, h(async (req, res) => {
   const d = req.body;
   if (!d.email || !d.password || !d.name || !['owner', 'sales', 'tech'].includes(d.role)) return res.status(400).json({ error: 'Name, email, password, role required' });
@@ -756,6 +806,33 @@ r.patch('/users/:id', OWNER, h(async (req, res) => {
     WHERE id=$1 RETURNING id,name,email,role,active,categories,target`, [req.params.id, d.name, d.phone, d.role, d.active, d.categories, d.target, d.email]);
   await audit(req, 'update', 'user', req.params.id, { ...d, password: d.password ? '***' : undefined }); res.json(u);
 }));
+r.post('/ai/test', OWNER, h(async (req, res) => {
+  try { const t = await require('../ai').chat({ system: 'Reply in one short line.', messages: [{ role: 'user', content: 'Say: AI connected for IT Paradise ✓' }], maxTokens: 40 }); res.json({ ok: true, reply: t }); }
+  catch (e) { res.json({ ok: false, error: e.message }); }
+}));
+r.post('/email/test', OWNER, h(async (req, res) => {
+  const s = await getSettings(); const to = req.body.to || s.email_alerts_to || s.email || req.user.email;
+  res.json({ ...(await require('../notify').sendEmail(to, `Test email from ${s.company_name || 'IT Paradise'} CRM ✓`, `This is a test email from your CRM.\nIf you can read this, emails are working (${s.email_provider || (s.resend_api_key ? 'resend' : 'smtp')}).`)), to });
+}));
+r.get('/email/log', OWNER, h(async (req, res) => res.json(await q(`SELECT id, to_addr, left(body,120) body, status, error, created_at FROM outbox WHERE channel='email' ORDER BY id DESC LIMIT 30`))));
+r.delete('/users/:id', OWNER, h(async (req, res) => {
+  const id = +req.params.id; if (id === req.user.id) return res.status(400).json({ error: 'You cannot delete your own login' });
+  const u = await one('SELECT * FROM users WHERE id=$1', [id]); if (!u) return res.json({ ok: true });
+  if (u.role === 'owner' && (await one(`SELECT count(*)::int n FROM users WHERE role='owner' AND active AND deleted_at IS NULL AND id<>$1`, [id])).n === 0) return res.status(400).json({ error: 'Keep at least one owner login' });
+  const to = +req.body.reassign_to || null;
+  if (to) { // hand over open work
+    await q(`UPDATE leads SET owner_id=$2 WHERE owner_id=$1 AND stage NOT IN ('won','lost')`, [id, to]);
+    await q('UPDATE followups SET user_id=$2 WHERE user_id=$1 AND NOT done', [id, to]);
+    await q(`UPDATE jobs SET technician_id=$2 WHERE technician_id=$1 AND status NOT IN ('completed','closed','cancelled')`, [id, to]);
+    await q('UPDATE tasks SET user_id=$2 WHERE user_id=$1 AND NOT done', [id, to]).catch(() => {});
+  }
+  // Remove the person completely when they have no history; otherwise keep their name on old records but close the login
+  let mode = 'removed';
+  try { await q('DELETE FROM users WHERE id=$1', [id]); }
+  catch (e) { mode = 'archived'; await q(`UPDATE users SET active=false, deleted_at=now(), email=email || '.deleted.' || id, password_hash='-' WHERE id=$1`, [id]); }
+  await q('DELETE FROM push_subs WHERE user_id=$1', [id]).catch(() => {});
+  await audit(req, 'delete', 'user', id, { name: u.name, mode, reassign_to: to }); res.json({ ok: true, mode });
+}));
 r.get('/team', OWNER, h(async (req, res) => {
   const rows = await q(`SELECT u.id,u.name,u.role,u.target,u.categories,u.active,
     (SELECT check_in FROM attendance a WHERE a.user_id=u.id AND a.day=CURRENT_DATE) check_in,
@@ -768,7 +845,7 @@ r.get('/team', OWNER, h(async (req, res) => {
     (SELECT title FROM jobs j WHERE j.technician_id=u.id AND j.status IN ('on_the_way','in_progress') LIMIT 1) on_site,
     (SELECT count(*)::int FROM activities a WHERE a.user_id=u.id AND a.created_at > now()-interval '30 days')::int activities,
     (SELECT count(*)::int FROM followups f WHERE f.user_id=u.id AND NOT f.done AND f.due_at<now())::int overdue
-    FROM users u WHERE u.role<>'owner' ORDER BY u.active DESC, u.role, u.name`);
+    FROM users u WHERE u.role<>'owner' AND u.deleted_at IS NULL ORDER BY u.active DESC, u.role, u.name`);
   const tasks = await q('SELECT t.*, u.name uname FROM tasks t LEFT JOIN users u ON u.id=t.user_id WHERE NOT t.done OR t.due=CURRENT_DATE ORDER BY t.done, t.due, t.id');
   res.json({ rows, tasks });
 }));

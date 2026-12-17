@@ -41,6 +41,30 @@ jobs:
           npx cap add android
           npx capacitor-assets generate --android --iconBackgroundColor '#0B1F44' --splashBackgroundColor '#0B1F44'
 
+      - name: Native WhatsApp direct-share plugin
+        working-directory: mobile
+        run: |
+          D=android/app/src/main/java/in/itparadise/staff
+          cp native/WaSharePlugin.java $D/
+          cat > $D/MainActivity.java <<'JAVA'
+          package in.itparadise.staff;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(WaSharePlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          JAVA
+          sed -i 's/^          //' $D/MainActivity.java
+          cat $D/MainActivity.java
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q "<queries>" $M || sed -i 's#<application#<queries>\n        <package android:name="com.whatsapp" />\n        <package android:name="com.whatsapp.w4b" />\n    </queries>\n\n    <application#' $M
+
       - name: Permissions, version & signing
         working-directory: mobile
         run: |

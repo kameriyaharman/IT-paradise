@@ -101,23 +101,31 @@ function party(doc, y, label, c) {
 }
 
 function itemsTable(doc, y, items, hsnLabel, incl) {
-  const cols = [{ k: '#', w: 24 }, { k: 'Item', w: 225 }, { k: hsnLabel || 'HSN', w: 50 }, { k: 'Qty', w: 36, r: 1 }, { k: incl ? 'Rate (incl.)' : 'Rate', w: 70, r: 1 }, { k: 'GST', w: 36, r: 1 }, { k: incl ? 'Amount (incl.)' : 'Amount', w: 74, r: 1 }];
-  let x = 40;
-  doc.rect(40, y, 515, 22).fill('#EEF5FC');
-  doc.font(F('Medium')).fontSize(8).fillColor(NAVY);
-  cols.forEach(c => { doc.text(c.k, x + 4, y + 7, { width: c.w - 8, align: c.r ? 'right' : 'left' }); x += c.w; });
-  y += 26;
-  doc.font(F('Regular')).fontSize(8.5);
+  const hasUnit = items.some(it => it.unit);
+  const cols = [{ k: '#', w: 22 }, { k: 'Item', w: hasUnit ? 199 : 227 }, { k: hsnLabel || 'HSN', w: 48 }, { k: 'Qty', w: 34, r: 1 }];
+  if (hasUnit) cols.push({ k: 'UOM', w: 30 });
+  cols.push({ k: incl ? 'Rate (incl.)' : 'Rate', w: 70, r: 1 }, { k: 'GST', w: 36, r: 1 }, { k: incl ? 'Amount (incl.)' : 'Amount', w: 76, r: 1 });
+  const descW = cols[1].w - 8;
+  const head = () => {
+    let x = 40; doc.rect(40, y, 515, 22).fill('#EEF5FC');
+    doc.font(F('Medium')).fontSize(8).fillColor(NAVY);
+    cols.forEach(c => { doc.text(c.k, x + 4, y + 7, { width: c.w - 8, align: c.r ? 'right' : 'left', lineBreak: false }); x += c.w; });
+    y += 26; doc.font(F('Regular')).fontSize(8.5);
+  };
+  head();
   items.forEach((it, i) => {
-    const h = Math.max(18, doc.heightOfString(it.description || '', { width: 217 }) + 8);
-    if (y + h > 740) { doc.addPage(); y = 50; }
-    x = 40;
+    const h = Math.max(18, doc.heightOfString(it.description || '', { width: descW }) + 8);
+    if (y + h > 760) { doc.addPage(); y = 50; head(); }
+    let x = 40;
     const g = 1 + (+it.gst_rate || 0) / 100;
-    const vals = [i + 1, it.description, it.hsn || '', +it.qty, inr(incl ? Math.round(it.rate * g * 100) / 100 : it.rate), (+it.gst_rate || 0) + '%', inr(incl ? Math.round(it.amount * g * 100) / 100 : it.amount)];
+    const vals = [i + 1, it.description, it.hsn || '', +it.qty];
+    if (hasUnit) vals.push(it.unit || '');
+    vals.push(inr(incl ? Math.round(it.rate * g * 100) / 100 : it.rate), (+it.gst_rate || 0) + '%', inr(incl ? Math.round(it.amount * g * 100) / 100 : it.amount));
     cols.forEach((c, j) => { doc.fillColor(j === 1 ? NAVY : GREY).text(String(vals[j]), x + 4, y + 3, { width: c.w - 8, align: c.r ? 'right' : 'left' }); x += c.w; });
     y += h;
     doc.moveTo(40, y).lineTo(555, y).strokeColor(LINE).lineWidth(0.5).stroke();
   });
+  if (y > 640) { doc.addPage(); y = 50; } // keep totals + amount in words together on one page
   return y + 8;
 }
 
@@ -149,15 +157,21 @@ function footer(doc, s, lines, tc) {
   doc.font(F('Regular')).fontSize(7.5).fillColor(GREY).text('Authorised signatory', 380, y + 50, { width: 175, align: 'right' });
 }
 
-function stream(res, filename, build) {
-  const doc = new PDFDocument({ size: 'A4', margin: 40 });
+function stream(res, filename, build, title) {
+  const doc = new PDFDocument({ size: 'A4', margin: 40, displayTitle: true, info: { Title: title || filename.replace(/\.pdf$/i, ''), Author: 'IT Paradise' } });
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+  const ascii = filename.replace(/[^\x20-\x7E]/g, '').replace(/"/g, '') || 'document.pdf';
+  res.setHeader('Content-Disposition', `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
   doc.pipe(res);
   build(doc);
   doc.end();
 }
 
+// File name / PDF title for a quotation: its subject (or party), then the number — e.g. "CCTV for Sharma School - QT-1712-0005"
+function quoteTitle(qt, P) {
+  const main = (qt.subject || (P && P.title && P.title !== '-' ? 'Quotation for ' + P.title : '') || 'Quotation').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return `${main} - ${qt.number}`;
+}
 async function quotationPdf(res, id) {
   const s = await brandSettings();
   const qt = await one('SELECT * FROM quotations WHERE id=$1', [id]);
@@ -167,7 +181,8 @@ async function quotationPdf(res, id) {
   const u = qt.user_id ? await one('SELECT name,phone FROM users WHERE id=$1', [qt.user_id]) : null;
   const d = new Date(qt.created_at); const valid = new Date(d.getTime() + qt.validity_days * 864e5);
   const interstate = P.gstin && s.gstin && P.gstin.slice(0, 2) !== s.gstin.slice(0, 2);
-  stream(res, `${qt.number}.pdf`, (doc) => {
+  const qTitle = quoteTitle(qt, P);
+  stream(res, qTitle + '.pdf', (doc) => {
     header(doc, s, 'QUOTATION', [qt.number + (qt.version > 1 ? ` (v${qt.version})` : ''), 'Date: ' + d.toLocaleDateString('en-IN'), 'Valid till: ' + valid.toLocaleDateString('en-IN'), qt.reference && ('Ref: ' + qt.reference)]);
     const hy = doc._hy; let py = party(doc, hy + 16, 'QUOTATION FOR', P);
     doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text('YOUR CONTACT', 380, hy + 16, { width: 175, align: 'right', characterSpacing: 1 });
@@ -299,4 +314,4 @@ function toBuffer(fn, ...args) {
     Promise.resolve(fn(out, ...args)).catch(reject);
   });
 }
-module.exports = { toBuffer, partyOf, jobPdf, quotationPdf, invoicePdf, receiptPdf, poPdf, inr, words };
+module.exports = { quoteTitle, toBuffer, partyOf, jobPdf, quotationPdf, invoicePdf, receiptPdf, poPdf, inr, words };

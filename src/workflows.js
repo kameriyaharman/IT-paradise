@@ -75,8 +75,8 @@ async function saveQuotationCore(data, user) {
     }
     await c.q('UPDATE quotations SET terms=$2, delivery_terms=$3 WHERE id=$1', [qt.id, data.terms != null ? data.terms : (qt.terms || sd.quote_terms || null), data.delivery_terms != null ? data.delivery_terms : (qt.delivery_terms || sd.delivery_terms || null)]);
     for (const i of items)
-      await c.q('INSERT INTO quotation_items(quotation_id,product_id,description,qty,rate,buy_rate,gst_rate,amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-        [qt.id, i.product_id || null, i.description, +i.qty || 1, +i.rate || 0, +i.buy_rate || 0, i.gst_rate == null ? 18 : +i.gst_rate, i.amount]);
+      await c.q('INSERT INTO quotation_items(quotation_id,product_id,description,qty,rate,buy_rate,gst_rate,amount,unit) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [qt.id, i.product_id || null, i.description, +i.qty || 1, +i.rate || 0, +i.buy_rate || 0, i.gst_rate == null ? 18 : +i.gst_rate, i.amount, i.unit ? String(i.unit).slice(0, 20) : null]);
     if (lead) {
       await c.q(`UPDATE leads SET value=$2, stage=CASE WHEN stage IN ('new','contacted','demo') THEN 'quotation' ELSE stage END, updated_at=now() WHERE id=$1`, [lead.id, t.total]);
     }
@@ -125,7 +125,7 @@ async function sendQuotation(id, user, channel = 'whatsapp') {
     const pdfMod = require('./pdf');
     const qpdf = await pdfMod.toBuffer(pdfMod.quotationPdf, qt.id).catch(() => null);
     if (qpdf) files.unshift({ filename: `Quotation ${qt.number}.pdf`, content: qpdf, contentType: 'application/pdf' });
-    r = await sendEmail(c && c.email, `Quotation ${qt.number} — ${s.company_name || 'IT Paradise'}`, `Dear ${c ? c.name : 'Customer'},\n\nPlease find attached our quotation ${qt.number} for ${inr(qt.total)}${att.length ? ' along with ' + att.map(a => a.name).join(', ') : ''}.\nYou can also view it online: ${url}\n\nRegards,\n${user.name}\n${s.company_name || 'IT Paradise'}`, files);
+    r = await sendEmail(c && c.email, `${qt.subject ? qt.subject + ' — ' : ''}Quotation ${qt.number} — ${s.company_name || 'IT Paradise'}`, `Dear ${c ? c.name : 'Customer'},\n\nPlease find attached our quotation ${qt.number} for ${inr(qt.total)}${att.length ? ' along with ' + att.map(a => a.name).join(', ') : ''}.\nYou can also view it online: ${url}\n\nRegards,\n${user.name}\n${s.company_name || 'IT Paradise'}`, files, { button: { label: 'View quotation online', url }, replyTo: user.email || undefined });
   } else {
     const text = `Namaste ${c ? c.name : ''} ji 🙏\nAapka quotation ${qt.number} (${inr(qt.total)}) PDF attached hai.\nOnline dekhein: ${url}\n— ${user.name}, ${s.company_name || 'IT Paradise'}`;
     const filename = `Quotation ${qt.number}${c && c.name ? ' - ' + c.name : ''}.pdf`.replace(/[\\/:*?"<>|]/g, ' ');
@@ -151,7 +151,7 @@ async function convertToOrder(qid, user) {
   if (!qt) throw new Error('Quotation not found');
   if (qt.status === 'converted') { const o = await one('SELECT * FROM orders WHERE quotation_id=$1', [qid]); return o; }
   if (qt.status === 'pending_approval') throw new Error('Quotation needs owner approval first');
-  const items = await q('SELECT * FROM quotation_items WHERE quotation_id=$1', [qid]);
+  const items = await q('SELECT * FROM quotation_items WHERE quotation_id=$1 ORDER BY id', [qid]);
   const pct = parseInt(String(qt.payment_terms || '').match(/(\d+)\s*%/)?.[1] || '0');
   const advance = Math.round(qt.total * pct / 100);
   const order = await tx(async (c) => {
@@ -160,8 +160,8 @@ async function convertToOrder(qid, user) {
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
       [number, qid, qt.lead_id, qt.customer_id, qt.user_id || user.id, qt.subtotal, qt.discount, qt.gst, qt.total, qt.margin, advance, advance > 0 ? 'waiting_payment' : 'confirmed', qt.site_id, qt.reference, qt.contact_person]);
     for (const i of items) {
-      await c.q('INSERT INTO order_items(order_id,product_id,description,qty,rate,buy_rate,gst_rate,amount) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-        [o.id, i.product_id, i.description, i.qty, i.rate, i.buy_rate, i.gst_rate, i.amount]);
+      await c.q('INSERT INTO order_items(order_id,product_id,description,qty,rate,buy_rate,gst_rate,amount,unit) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [o.id, i.product_id, i.description, i.qty, i.rate, i.buy_rate, i.gst_rate, i.amount, i.unit || null]);
       if (i.product_id) await c.q('UPDATE products SET reserved=reserved+$2 WHERE id=$1', [i.product_id, i.qty]); // stock reservation
     }
     await c.q(`UPDATE quotations SET status='converted' WHERE id=$1`, [qid]);

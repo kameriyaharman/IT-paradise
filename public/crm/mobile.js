@@ -1,6 +1,8 @@
 // Staff mobile app (Android APK wraps this): role-based dashboards for Owner, Sales, Technician
 import { html, useState, useEffect, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, toast, run, Btn, Search, Empty, waLink, leadReply, auth, Scanner, STAGES, SOURCES, Modal, F, useForm, PolicyGate , useAlerts, PushToggle } from './ui.js';
 import * as S from './p-sales.js';
+import * as MK from './p-mkt.js';
+import * as AI from './p-ai.js';
 import * as Q from './p-quote.js';
 import * as O from './p-ops.js';
 import { Account } from './p-admin.js';
@@ -116,9 +118,12 @@ function OwnerHome({ user }) {
       <h3 class="msec">Leads by source</h3><div class="card pad">${x.sources.map(s => html`<div class="lrow"><span>${SOURCES[s.source]}</span><b>${s.c}</b></div>`)}</div>`}<//></div>`;
 }
 function More({ user }) {
-  const L = [['/team', 'Team, attendance & live location', 'users'], ['/service', 'Service & walk-in repairs', 'tool'], ['/orders', 'Orders & invoices', 'cart'], ['/payments', 'Payments & dues', 'rupee'], ['/quotes', 'Quotations', 'doc'], ['/followups', 'Follow-ups', 'phone'], ['/inbox', 'WhatsApp inbox', 'chat'], ['/stock', 'Stock & purchase', 'box'], ['/customers', 'Customers', 'user'], ['/me', 'My account', 'gear']];
+  const L = [['/team', 'Team, attendance & live location', 'users'], ['/service', 'Service & walk-in repairs', 'tool'], ['/orders', 'Orders & invoices', 'cart'], ['/payments', 'Payments & dues', 'rupee'], ['/quotes', 'Quotations', 'doc'], ['/followups', 'Follow-ups', 'phone'], ['/inbox', 'WhatsApp inbox', 'chat'], ['/templates', 'WhatsApp templates', 'wa'], ['/marketing', 'Marketing links & emails', 'send'], ['/insights', 'AI insights', 'star'], ['/stock', 'Stock & purchase', 'box'], ['/customers', 'Customers', 'user'], ['/me', 'My account', 'gear']];
   return html`<div>${L.map(([p, l, i]) => html`<a class="mrow card" href=${'#' + p}><span class="mic"><${Ic} n=${i} s=${18}/></span><div><b>${l}</b></div><${Ic} n="right" s=${16}/></a>`)}
-    <a class="mrow card" href="/crm"><span class="mic"><${Ic} n="ext" s=${18}/></span><div><b>Open full CRM & admin panel</b><small>Reports, automations, website admin, settings</small></div></a></div>`;
+    <h3 class="msec">Admin</h3>
+    <a class="mrow card" href="/crm"><span class="mic"><${Ic} n="ext" s=${18}/></span><div><b>Full CRM (all screens)</b><small>Reports, AI insights, automations, marketing, settings & integrations</small></div><${Ic} n="right" s=${16}/></a>
+    <a class="mrow card" href="/admin"><span class="mic"><${Ic} n="gear" s=${18}/></span><div><b>Website admin</b><small>Products, categories, menu, website text, logo, testimonials</small></div><${Ic} n="right" s=${16}/></a>
+    <a class="mrow card" href="#/team"><span class="mic"><${Ic} n="users" s=${18}/></span><div><b>Manage app users</b><small>Add / remove staff, roles, passwords, attendance</small></div><${Ic} n="right" s=${16}/></a></div>`;
 }
 function Me({ user, onLogout }) {
   const t = useApi('tasks');
@@ -137,6 +142,9 @@ function Page({ route, user, onLogout }) {
     case '': return r === 'tech' ? html`<${TechJobs} user=${user}/>` : r === 'owner' ? html`<${OwnerHome} user=${user}/>` : html`<${SalesToday} user=${user}/>`;
     case 'leads': return p[1] ? html`<${LeadCard} id=${p[1]} user=${user}/>` : html`<${MLeads} user=${user}/>`;
     case 'followups': return html`<${S.Followups} user=${user}/>`;
+    case 'templates': return html`<${S.Templates} user=${user}/>`;
+    case 'marketing': return html`<${MK.Marketing} user=${user}/>`;
+    case 'insights': return html`<${AI.Insights}/>`;
     case 'inbox': return html`<div class=${'minbox' + (p[1] ? ' open' : '')}><${S.Inbox} phone=${p[1]} user=${user}/></div>`;
     case 'quote': return html`<${Q.QuoteEditor} id=${p[1] || 'new'} user=${user} mobile/>`;
     case 'quotations': return p[1] ? html`<${Q.QuoteEditor} id=${p[1]} user=${user} mobile/>` : html`<${MQuotes} user=${user}/>`;

@@ -23,7 +23,17 @@ function detectCategory(text) {
 const SOURCE_LABEL = {
   website: 'Website', whatsapp: 'WhatsApp', facebook: 'Facebook', instagram: 'Instagram', indiamart: 'IndiaMART',
   linkedin: 'LinkedIn', google: 'Google', email: 'Email', call: 'Calls', walkin: 'Walk-in', reference: 'Reference', manual: 'Manual',
+  youtube: 'YouTube', twitter: 'X (Twitter)',
 };
+// A website enquiry that came through a tracked link (…?utm_source=facebook) is counted under that platform
+const UTM_SOURCES = [[/^(fb|facebook|meta)/i, 'facebook'], [/^(ig|insta)/i, 'instagram'], [/linkedin|^li$/i, 'linkedin'], [/google|^gads|adwords/i, 'google'], [/youtube|^yt$/i, 'youtube'],
+  [/whatsapp|^wa$/i, 'whatsapp'], [/mail|newsletter/i, 'email'], [/twitter|^x$/i, 'twitter'], [/indiamart/i, 'indiamart']];
+function sourceFromUtm(d) {
+  const u = cleanUtm(d.utm); const hit = u.utm_source && UTM_SOURCES.find(([re]) => re.test(u.utm_source));
+  const src = hit ? hit[1] : u.gclid ? 'google' : u.fbclid ? 'facebook' : null;
+  if (!src) return null;
+  return { source: src, detail: ['Website', d.source_detail, u.utm_campaign && 'campaign: ' + u.utm_campaign].filter(Boolean).join(' · ') };
+}
 
 function cleanUtm(u) {
   if (!u || typeof u !== 'object') return {};
@@ -68,7 +78,8 @@ async function addActivity(leadId, type, body, userId, meta) {
 async function captureLead(d) {
   const phone = normPhone(d.phone);
   const email = (d.email || '').trim().toLowerCase() || null;
-  const source = d.source || 'manual';
+  let source = d.source || 'manual';
+  if (source === 'website') { const t = sourceFromUtm(d); if (t) { source = t.source; d = { ...d, source, source_detail: t.detail }; } }
 
   // Exact replay from the same channel (webhook retries) → ignore
   if (d.external_id) {
@@ -129,6 +140,12 @@ async function captureLead(d) {
     await notifyUser(owner, `New lead assigned: ${lead.name}`, `${lead.need || ''} · ${SOURCE_LABEL[source] || source}`, `/crm#/leads/${lead.id}`);
   }
   await notifyRole('owner', `New lead: ${lead.name}`, `${SOURCE_LABEL[source] || source} · ${lead.need || ''}`, `/crm#/leads/${lead.id}`);
+  // Email: alert to the team, thank-you to a website customer who left an email
+  (async () => {
+    const N = require('./notify'); const st = await require('./db').getSettings(); const base = String(st.public_url || '').replace(/\/$/, '');
+    await N.alertEmail('lead', `New lead: ${lead.name} (${SOURCE_LABEL[source] || source})`, [`Name: ${lead.name}`, lead.company && `Company: ${lead.company}`, lead.phone && `Mobile: +${lead.phone}`, lead.email && `Email: ${lead.email}`, lead.city && `City: ${lead.city}`, `Source: ${SOURCE_LABEL[source] || source}${d.source_detail ? ' · ' + d.source_detail : ''}`, lead.need && `Requirement: ${lead.need}`, '', `Open in CRM: ${base}/crm#/leads/${lead.id}`].filter(x => x !== null && x !== undefined && x !== false).join('\n'), { button: { label: 'Open lead', url: `${base}/crm#/leads/${lead.id}` } });
+    if (lead.email && !['manual', 'walkin', 'reference', 'call'].includes(source)) await N.customerEmail('lead_ack', lead.email, `We received your enquiry — ${st.company_name || 'IT Paradise'}`, `Dear ${lead.name},\n\nWe have received your requirement about “${lead.need || 'your enquiry'}”.\nWe will get back to you shortly.\nThanks for your interest.\n\nThanks\nTeam ${st.company_name || 'IT PARADISE'}`, null, base ? { button: { label: 'Browse products', url: base + '/products' } } : {});
+  })().catch(() => {});
   return { lead, duplicate: false };
 }
 

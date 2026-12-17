@@ -1,5 +1,7 @@
 import { html, render, useState, useEffect, api, auth, useRoute, go, Ic, initials, toast, Btn, useForm, F, ago, PolicyGate , useAlerts, PushToggle } from './ui.js';
 import * as S from './p-sales.js';
+import * as MK from './p-mkt.js';
+import * as AI from './p-ai.js';
 import * as Q from './p-quote.js';
 import * as O from './p-ops.js';
 import * as A from './p-admin.js';
@@ -47,9 +49,9 @@ function GlobalSearch() {
 }
 
 const NAV = [
-  ['SALES', [['/', 'Dashboard', 'dash'], ['/inbox', 'WhatsApp inbox', 'chat'], ['/leads', 'Leads & pipeline', 'funnel'], ['/followups', 'Follow-ups', 'phone'], ['/quotations', 'Quotations', 'doc'], ['/quote-templates', 'Quotation templates', 'list'], ['/orders', 'Orders & invoices', 'cart'], ['/payments', 'Payments & dues', 'rupee'], ['/customers', 'Customers', 'user']]],
+  ['SALES', [['/', 'Dashboard', 'dash'], ['/inbox', 'WhatsApp inbox', 'chat'], ['/leads', 'Leads & pipeline', 'funnel'], ['/followups', 'Follow-ups', 'phone'], ['/templates', 'WhatsApp templates', 'wa'], ['/marketing', 'Marketing (social & email)', 'send'], ['/quotations', 'Quotations', 'doc'], ['/quote-templates', 'Quotation templates', 'list'], ['/orders', 'Orders & invoices', 'cart'], ['/payments', 'Payments & dues', 'rupee'], ['/customers', 'Customers', 'user']]],
   ['OPERATIONS', [['/stock', 'Stock & purchase', 'box'], ['/service', 'Service & AMC', 'tool'], ['/team', 'Team & tasks', 'users', 'owner']]],
-  ['INSIGHTS', [['/reports', 'Reports', 'chart', 'owner'], ['/automations', 'Automations', 'zap', 'owner']]],
+  ['INSIGHTS', [['/insights', 'AI insights', 'star', 'owner'], ['/reports', 'Reports', 'chart', 'owner'], ['/automations', 'Automations', 'zap', 'owner']]],
   ['SETUP', [['/settings', 'Settings & integrations', 'gear', 'owner']]],
 ];
 
@@ -90,6 +92,9 @@ function Router({ route, user }) {
     case 'inbox': return html`<${S.Inbox} phone=${p[1]} user=${user}/>`;
     case 'leads': return p[1] ? html`<${S.LeadDetail} id=${p[1]} user=${user}/>` : html`<${S.Leads} user=${user}/>`;
     case 'followups': return html`<${S.Followups} user=${user}/>`;
+    case 'templates': return html`<${S.Templates} user=${user}/>`;
+    case 'marketing': return html`<${MK.Marketing} user=${user}/>`;
+    case 'insights': return html`<${AI.Insights}/>`;
     case 'customers': return p[1] ? html`<${S.CustomerDetail} id=${p[1]} user=${user}/>` : html`<${S.Customers}/>`;
     case 'quote-templates': return html`<${Q.QuoteTemplates} user=${user}/>`;
     case 'quotations': return p[1] ? html`<${Q.QuoteEditor} id=${p[1]} user=${user}/>` : html`<${Q.Quotations} user=${user}/>`;
