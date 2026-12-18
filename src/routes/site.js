@@ -168,7 +168,7 @@ r.get('/quote', h(async (req, res) => res.render('quote', { ...(await base(req))
 r.get('/enquiry-sent', h(async (req, res) => res.render('sent', { ...(await base(req)), title: 'Enquiry sent | IT Paradise', desc: '' })));
 
 // Customer-facing documents
-r.get('/q/:token', h(async (req, res, next) => {
+r.get(['/q/:token', '/q/:token/:file'], h(async (req, res, next) => {
   const qt = await one('SELECT * FROM quotations WHERE token=$1', [req.params.token]);
   if (!qt) return next();
   await q('UPDATE quotations SET opened_count=opened_count+1, last_opened_at=now() WHERE id=$1', [qt.id]);

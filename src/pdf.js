@@ -185,7 +185,7 @@ async function quotationPdf(res, id) {
   stream(res, qTitle + '.pdf', (doc) => {
     header(doc, s, 'QUOTATION', [qt.number + (qt.version > 1 ? ` (v${qt.version})` : ''), 'Date: ' + d.toLocaleDateString('en-IN'), 'Valid till: ' + valid.toLocaleDateString('en-IN'), qt.reference && ('Ref: ' + qt.reference)]);
     const hy = doc._hy; let py = party(doc, hy + 16, 'QUOTATION FOR', P);
-    doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text('YOUR CONTACT', 380, hy + 16, { width: 175, align: 'right', characterSpacing: 1 });
+    doc.font(F('Medium')).fontSize(7.5).fillColor(BLUE).text('PREPARED BY', 380, hy + 16, { width: 175, align: 'right', characterSpacing: 1 });
     doc.font(F('Bold')).fontSize(10).fillColor(NAVY).text(u ? u.name : (s.company_name || 'IT PARADISE'), 380, hy + 28, { width: 175, align: 'right' });
     doc.font(F('Regular')).fontSize(8.5).fillColor(GREY).text([u && u.phone, s.phone_sales, s.email].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n'), 380, hy + 43, { width: 175, align: 'right' });
     py = Math.max(py, doc.y) + 8;

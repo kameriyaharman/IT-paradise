@@ -443,6 +443,22 @@ r.post('/quote-attach-suggest', OS, h(async (req, res) => {
   }
   res.json(out);
 }));
+r.post('/quotations/:id/compose-email', OS, h(async (req, res) => { // for the user's own mail app (Outlook, Gmail, Mail…) via mailto:
+  const qt = await quoteChecked(req, req.params.id);
+  if (qt.status === 'pending_approval') return res.status(400).json({ error: 'Waiting for owner approval' });
+  const s = await getSettings(); const base = String(s.public_url || (req.protocol + '://' + req.get('host'))).replace(/\/$/, '');
+  const c = qt.customer_id ? await one('SELECT name, email, contact_person FROM customers WHERE id=$1', [qt.customer_id]) : null;
+  const me = await one('SELECT name, phone, designation FROM users WHERE id=$1', [req.user.id]);
+  const url = `${base}/q/${qt.token}/${encodeURIComponent(require('../pdf').quoteTitle(qt, { title: c && c.name }).replace(/[^A-Za-z0-9\- ]+/g, '').trim().replace(/\s+/g, '-').replace(/-{2,}/g, '-'))}.pdf`;
+  const att = [];
+  for (const a of (Array.isArray(qt.attachments) ? qt.attachments : [])) { const m = await one('SELECT id FROM media WHERE id=$1', [a.media_id]); if (m) att.push(`• ${a.name}: ${base}/media/${m.id}`); }
+  const subject = `${qt.subject ? qt.subject + ' — ' : ''}Quotation ${qt.number} — ${s.company_name || 'IT Paradise'}`;
+  const body = [`Dear ${(c && (c.contact_person || c.name)) || 'Sir/Madam'},`, '', `Please find our quotation ${qt.number} for ${W.inr(qt.total)}.`, `View / download the quotation PDF: ${url}`,
+    att.length ? '\nAttachments:\n' + att.join('\n') : '', '', 'Please let us know if you need any changes.', '', 'Regards,', me.name + (me.designation ? ', ' + me.designation : ''), s.company_name || 'IT Paradise', me.phone ? '+' + me.phone : (s.phone_sales || '')].filter((x, i, a) => !(x === '' && a[i - 1] === '')).join('\n');
+  await q(`UPDATE quotations SET status=CASE WHEN status IN ('draft','approved') THEN 'sent' ELSE status END WHERE id=$1`, [qt.id]);
+  if (qt.lead_id) await addActivity(qt.lead_id, 'email', `Quotation ${qt.number} emailed${c && c.email ? ' to ' + c.email : ''} (own mail app)`, req.user.id);
+  res.json({ to: (c && c.email) || '', subject, body, filename: require('../pdf').quoteTitle(qt, { title: c && c.name }) + '.pdf' });
+}));
 r.post('/quotations/:id/send', OS, h(async (req, res) => { await quoteChecked(req, req.params.id); res.json(await W.sendQuotation(req.params.id, req.user, req.body.channel)); }));
 r.post('/quotations/:id/status', OS, h(async (req, res) => {
   const qt = await quoteChecked(req, req.params.id);

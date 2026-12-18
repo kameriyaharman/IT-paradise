@@ -97,6 +97,7 @@ async function saveQuotation(data, user) {
   return qt;
 }
 
+const waText = (phone, t) => `https://wa.me/${String(phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}?text=${encodeURIComponent(t)}`;
 async function quoteAttachments(qt, base) {
   const list = Array.isArray(qt.attachments) ? qt.attachments : [];
   const out = [];
@@ -114,7 +115,8 @@ async function sendQuotation(id, user, channel = 'whatsapp') {
   if (qt.status === 'pending_approval') throw new Error('Waiting for owner approval');
   const c = await one('SELECT * FROM customers WHERE id=$1', [qt.customer_id]);
   const base = await baseUrl();
-  const url = `${base}/q/${qt.token}`;
+  const cn = qt.customer_id ? await one('SELECT name FROM customers WHERE id=$1', [qt.customer_id]) : null;
+  const url = `${base}/q/${qt.token}/${encodeURIComponent(require('./pdf').quoteTitle(qt, { title: cn && cn.name }).replace(/[^A-Za-z0-9\- ]+/g, '').trim().replace(/\s+/g, '-').replace(/-{2,}/g, '-'))}.pdf`;
   let r = { ok: false };
   const s = await getSettings();
   const att = await quoteAttachments(qt, base);
@@ -127,17 +129,18 @@ async function sendQuotation(id, user, channel = 'whatsapp') {
     if (qpdf) files.unshift({ filename: `Quotation ${qt.number}.pdf`, content: qpdf, contentType: 'application/pdf' });
     r = await sendEmail(c && c.email, `${qt.subject ? qt.subject + ' — ' : ''}Quotation ${qt.number} — ${s.company_name || 'IT Paradise'}`, `Dear ${c ? c.name : 'Customer'},\n\nPlease find attached our quotation ${qt.number} for ${inr(qt.total)}${att.length ? ' along with ' + att.map(a => a.name).join(', ') : ''}.\nYou can also view it online: ${url}\n\nRegards,\n${user.name}\n${s.company_name || 'IT Paradise'}`, files, { button: { label: 'View quotation online', url }, replyTo: user.email || undefined });
   } else {
-    const text = `Namaste ${c ? c.name : ''} ji 🙏\nAapka quotation ${qt.number} (${inr(qt.total)}) PDF attached hai.\nOnline dekhein: ${url}\n— ${user.name}, ${s.company_name || 'IT Paradise'}`;
-    const filename = `Quotation ${qt.number}${c && c.name ? ' - ' + c.name : ''}.pdf`.replace(/[\\/:*?"<>|]/g, ' ');
+    const nm = String((c && (c.contact_person || c.name)) || '').replace(/\s+ji\.?$/i, '').trim();
+    const text = `Namaste ${nm ? nm + ' ji' : ''},\nQuotation ${qt.number}${qt.subject ? ' — ' + qt.subject : ''} (${inr(qt.total)}) bhej rahe hain.\nPDF: ${url}\n— ${user.name}, ${s.company_name || 'IT Paradise'}`;
+    const filename = require('./pdf').quoteTitle(qt, { title: cn && cn.name }) + '.pdf';
     if (s.wa_tpl_quote) {
       r = await sendWhatsApp(c && c.phone, { template: s.wa_tpl_quote, params: [c.name, qt.number, inr(qt.total), url] }, { leadId: qt.lead_id, userId: user.id });
       if (r.ok) await sendWhatsApp(c && c.phone, { document: url, filename, caption: `Quotation ${qt.number}` }, { leadId: qt.lead_id, userId: user.id }).catch(() => {});
     } else {
       // Official API: the PDF itself goes as a WhatsApp document with the message as caption
-      r = await sendWhatsApp(c && c.phone, { document: url, filename, caption: text }, { leadId: qt.lead_id, userId: user.id });
+      r = await sendWhatsApp(c && c.phone, { document: url, filename, caption: text.replace(/\nPDF: [^\n]*/, '') }, { leadId: qt.lead_id, userId: user.id });
     }
     if (r.ok) for (const a of att) await sendWhatsApp(c && c.phone, a.image ? { image: a.url, caption: a.name } : { document: a.url, filename: a.filename, caption: a.name }, { leadId: qt.lead_id, userId: user.id }).catch(() => {});
-    if (!r.ok && r.waLink && att.length) r.waLink = r.waLink + encodeURIComponent('\n\nAttachments:\n' + att.map(a => `• ${a.name}: ${a.url}`).join('\n'));
+    if (!r.ok) r.waLink = waText(c && c.phone, text + (att.length ? '\n\nAttachments:\n' + att.map(a => `- ${a.name}: ${a.url}`).join('\n') : ''));
     r.text = text + (att.length ? '\n\nAttachments: ' + att.map(a => a.name).join(', ') : ''); r.filename = filename; r.phone = c && c.phone;
     r.attachments = att.map(a => ({ path: `/media/${a.media_id}`, name: a.filename, mime: a.mime }));
   }

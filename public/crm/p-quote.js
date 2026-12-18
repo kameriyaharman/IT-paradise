@@ -86,7 +86,7 @@ export function QuoteEditor({ id, user, mobile }) {
     const ex = (r, g) => incl ? Math.round(+r / (1 + (+g || 0) / 100) * 10000) / 10000 : +r;
     const gAvg = t.sub ? (t.gst / Math.max(1, t.sub - t.disc)) : 0.18;
     const b = { ...meta, discount: incl ? Math.round((+meta.discount || 0) / (1 + gAvg) * 100) / 100 : meta.discount,
-      items: items.map(i => ({ product_id: i.product_id, description: i.description, qty: i.qty, rate: ex(i.rate, nonGst ? 0 : i.gst_rate), gst_rate: nonGst ? 0 : i.gst_rate })), lead_id: lead ? lead.id : (qt && qt.lead_id), customer_id: cust && cust.id, site_id: party.site ? party.site.id : null, attachments: att };
+      items: items.map(i => ({ product_id: i.product_id, description: i.description, unit: i.unit || null, qty: i.qty, rate: ex(i.rate, nonGst ? 0 : i.gst_rate), gst_rate: nonGst ? 0 : i.gst_rate })), lead_id: lead ? lead.id : (qt && qt.lead_id), customer_id: cust && cust.id, site_id: party.site ? party.site.id : null, attachments: att };
     if (!cust && (adhoc.company || '').trim()) b.customer = { ...adhoc, one_time: !adhoc.save_master };
     return b;
   };
@@ -106,6 +106,14 @@ export function QuoteEditor({ id, user, mobile }) {
   const [waPick, setWaPick] = useState(null);
   const waFile = async (r) => { setWaPick(null); const fn = r.filename || ('Quotation ' + qt.number + '.pdf'); const shared = await sharePdf(`/api/quotations/${id}/pdf`, fn, r.text, r.attachments || []);
     if (!shared) { const x = await fetch(`/api/quotations/${id}/pdf`, { headers: { Authorization: 'Bearer ' + auth.token } }); if (x.ok) downloadBlob(await x.blob(), fn); toast('PDF downloaded — attach it in the WhatsApp chat that opens', 'warn'); openExternal(r.waLink); } };
+  // Email opens the user's own mail app (Outlook / Gmail / Mail) with the customer, subject and message filled in.
+  // A mailto: link can't carry files, so the PDF is downloaded alongside on a computer for attaching (and linked in the message).
+  const [mailPick, setMailPick] = useState(null);
+  const mailApp = async () => {
+    const r = await run(() => api(`quotations/${id}/compose-email`, { body: {} }));
+    const href = 'mailto:' + encodeURIComponent(r.to || '').replace(/%40/g, '@') + '?subject=' + encodeURIComponent(r.subject) + '&body=' + encodeURIComponent(r.body);
+    setMailPick({ ...r, href }); load();
+  };
   const send = async (channel) => { const r = await run(() => api(`quotations/${id}/send`, { body: { channel } }));
     if (r.ok) toast('Sent on ' + channel + ' ✓');
     else if (channel === 'whatsapp' && r.waLink) {
@@ -162,14 +170,21 @@ export function QuoteEditor({ id, user, mobile }) {
         </div>
         ${mode === 'quote' && html`<${QuoteAttachments} att=${att} setAtt=${setAtt} items=${items} locked=${locked} dirty=${!isNew}/>`}
         ${!locked && html`<${Btn} kind="navy" onClick=${save}>${isNew ? { quote: 'Save quotation', order: 'Create sales order', invoice: 'Create invoice' }[mode] : 'Save changes'}</${Btn}>`}
+        ${mailPick && html`<${Modal} title="Send quotation by email" onClose=${() => setMailPick(null)}>
+          <p class="muted small">${mailPick.to ? 'To: ' + mailPick.to : 'No email saved for this party — type it in your mail app (and add it to the party master).'}</p>
+          <div class="wa-pick"><a class="wa-opt mail-opt" href=${mailPick.href} onClick=${() => setTimeout(() => setMailPick(null), 400)}><b>Open in my email app</b><small>Outlook, Gmail app, Apple Mail, Thunderbird — opens with customer, subject and message ready. The message has the PDF link.</small></a>
+            ${!native() && html`<button class="wa-opt mail-opt" onClick=${async () => { const x = await fetch(`/api/quotations/${id}/pdf`, { headers: { Authorization: 'Bearer ' + auth.token } }); if (x.ok) downloadBlob(await x.blob(), mailPick.filename); location.href = mailPick.href; setMailPick(null); toast('PDF downloaded — attach it in the email that opened', 'ok'); }}><b>Download PDF + open email app</b><small>To attach the PDF file itself (drag it from Downloads into the email)</small></button>`}
+            <a class="wa-opt mail-opt" target="_blank" rel="noopener" href=${'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(mailPick.to || '') + '&su=' + encodeURIComponent(mailPick.subject) + '&body=' + encodeURIComponent(mailPick.body)}><b>Open in Gmail (browser)</b><small>If your computer has no mail app set up</small></a>
+            <button class="wa-opt mail-opt" onClick=${async () => { setMailPick(null); await send('email'); }}><b>Send directly from CRM</b><small>Uses Settings › Email (Resend) — PDF and attachments attached automatically</small></button></div><//>`}
         ${waPick && html`<${Modal} title="Send on WhatsApp" onClose=${() => setWaPick(null)}>
           <p class="muted small">WhatsApp API is not connected, so WhatsApp opens on this device.${waPick.phone ? ' Customer: +' + waPick.phone : ' No mobile number on this party — choose the chat in WhatsApp.'}</p>
-          <div class="wa-pick">${waPick.phone && html`<button class="wa-opt" onClick=${() => { setWaPick(null); openExternal(waPick.waLink); }}><b>Open +${waPick.phone}'s chat</b><small>Number filled automatically · quotation PDF${(waPick.attachments || []).length ? ' & attachments' : ''} go as links the customer taps to open</small></button>`}
+          <div class="wa-pick">${waPick.phone && !native() && html`<button class="wa-opt" onClick=${async () => { const x = await fetch(`/api/quotations/${id}/pdf`, { headers: { Authorization: 'Bearer ' + auth.token } }); if (x.ok) downloadBlob(await x.blob(), waPick.filename); setWaPick(null); openExternal(waPick.waLink); toast('PDF downloaded — drag it from Downloads into the WhatsApp chat', 'ok'); }}><b>Open +${waPick.phone}'s chat + download PDF</b><small>Recommended on computer — WhatsApp opens on the customer’s number; drag the downloaded PDF into the chat to attach it</small></button>`}
+            ${waPick.phone && html`<button class="wa-opt" onClick=${() => { setWaPick(null); openExternal(waPick.waLink); }}><b>Open +${waPick.phone}'s chat</b><small>Number filled automatically · quotation PDF${(waPick.attachments || []).length ? ' & attachments' : ''} go as links the customer taps to open</small></button>`}
             <button class="wa-opt" onClick=${() => waFile(waPick)}><b>Send the PDF file${(waPick.attachments || []).length ? 's' : ''}</b><small>${native() ? 'Pick the customer’s chat in WhatsApp' : 'Phone: share sheet → WhatsApp → customer · Computer: PDF downloads and the chat opens — attach it there'}</small></button></div>
           <p class="muted small">In the Android staff app (latest version) the PDF goes straight into the customer’s chat — no choosing needed.</p><//>`}
         ${qt && html`<div class="qbtns"><${Btn} kind="ghost" icon="doc" onClick=${() => openFile(`/api/quotations/${id}/pdf`)}>PDF</${Btn}>
           <${Btn} kind="wa" icon="wa" disabled=${qt.status === 'pending_approval'} onClick=${() => send('whatsapp')}>WhatsApp</${Btn}>
-          <${Btn} kind="ghost" icon="send" disabled=${qt.status === 'pending_approval'} onClick=${() => send('email')}>Email</${Btn}>
+          <${Btn} kind="ghost" icon="send" disabled=${qt.status === 'pending_approval'} onClick=${() => mailApp()}>Email</${Btn}>
           ${!locked && html`<${Btn} icon="cart" disabled=${qt.status === 'pending_approval'} onClick=${convert}>Convert to order</${Btn}>`}</div>
           <p class="muted small">Tracks when the customer opens the PDF · opened ${qt.opened_count}× ${qt.last_opened_at ? '· last ' + dt(qt.last_opened_at, 1) : ''}</p>
           ${pubUrl && html`<p class="small"><a href=${pubUrl} target="_blank">Customer link</a> · <a href="#" onClick=${(e) => { e.preventDefault(); navigator.clipboard && navigator.clipboard.writeText(pubUrl); toast('Link copied'); }}>copy</a></p>`}
