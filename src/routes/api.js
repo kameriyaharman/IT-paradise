@@ -276,9 +276,14 @@ r.get('/followups/history', OS, h(async (req, res) => {
 // ---------- WhatsApp / omni inbox ----------
 r.get('/inbox', OS, h(async (req, res) => {
   const own = req.user.role === 'sales' ? `AND (l.owner_id=${req.user.id})` : '';
-  const rows = await q(`SELECT DISTINCT ON (m.phone) m.phone, m.body, m.created_at, m.direction, l.id lead_id, l.name, l.owner_id,
+  const own2 = req.user.role === 'sales' ? `AND (coalesce(l.owner_id,lp.owner_id)=${req.user.id})` : '';
+  const rows = await q(`SELECT DISTINCT ON (m.phone) m.phone, m.body, m.created_at, m.direction, coalesce(l.id,lp.id) lead_id,
+      coalesce(nullif(l.name,''), nullif(lp.name,''), nullif(c.name,''), nullif(c.company,'')) AS name, coalesce(l.company,lp.company,c.company) company, coalesce(l.owner_id,lp.owner_id) owner_id,
       (SELECT count(*)::int FROM messages x WHERE x.phone=m.phone AND x.direction='in' AND NOT x.read)::int unread
-    FROM messages m LEFT JOIN leads l ON l.id=m.lead_id WHERE m.channel='whatsapp' ${own} ORDER BY m.phone, m.id DESC`);
+    FROM messages m LEFT JOIN leads l ON l.id=m.lead_id
+    LEFT JOIN LATERAL (SELECT id,name,company,owner_id FROM leads y WHERE right(regexp_replace(coalesce(y.phone,''),'\\D','','g'),10)=right(regexp_replace(coalesce(m.phone,''),'\\D','','g'),10) ORDER BY y.id DESC LIMIT 1) lp ON true
+    LEFT JOIN LATERAL (SELECT name,company FROM customers z WHERE right(regexp_replace(coalesce(z.phone,''),'\\D','','g'),10)=right(regexp_replace(coalesce(m.phone,''),'\\D','','g'),10) ORDER BY z.id DESC LIMIT 1) c ON true
+    WHERE m.channel='whatsapp' ${own2} ORDER BY m.phone, m.id DESC`);
   rows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   res.json(rows);
 }));
@@ -289,7 +294,8 @@ r.get('/inbox/:phone', OS, h(async (req, res) => {
   const msgs = await q('SELECT m.*, u.name uname FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.phone=$1 ORDER BY m.id', [phone]);
   await q(`UPDATE messages SET read=true WHERE phone=$1 AND direction='in'`, [phone]);
   const quick = await q(`SELECT id, title FROM msg_templates WHERE active AND kind='quick' ORDER BY sort, id`).catch(() => []);
-  res.json({ lead, messages: msgs, quick_replies: quick });
+  const customer = await one(`SELECT id,name,company,city FROM customers WHERE right(regexp_replace(coalesce(phone,''),'\\D','','g'),10)=$1 ORDER BY id DESC LIMIT 1`, [last10(phone)]).catch(() => null);
+  res.json({ lead, customer, messages: msgs, quick_replies: quick });
 }));
 r.post('/inbox/:phone', OS, h(async (req, res) => {
   const phone = normPhone(req.params.phone);

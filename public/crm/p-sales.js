@@ -45,8 +45,8 @@ export function Inbox({ phone, user }) {
   return html`<div><div class="ph"><h1>WhatsApp inbox — lead capture</h1>${auth.me && !auth.me.wa_ready && html`<a class="badge t-amber" href="#/settings">WhatsApp API not connected — messages are queued. Connect in Settings →</a>`}</div>
   <div class="inbox card">
     <div class="ilist"><${Search} value=${q} onInput=${setQ} ph="Search chats"/>
-      <${Load} q=${list}>${(rows) => rows.filter(r => !q || (r.name || '').toLowerCase().includes(q.toLowerCase()) || r.phone.includes(q)).map(r => html`<a class=${'chat' + (r.phone === phone ? ' on' : '')} href=${'#/inbox/' + r.phone}>
-        <span class="av">${initials(r.name || '+')}</span><div><b>${r.name || '+' + r.phone}</b><small>${r.body}</small></div><div class="r"><small>${tm(r.created_at)}</small>${r.unread > 0 && html`<i class="dot">${r.unread}</i>`}</div></a>`)}<//>
+      <${Load} q=${list}>${(rows) => rows.filter(r => !q || ((r.name || '') + ' ' + (r.company || '')).toLowerCase().includes(q.toLowerCase()) || r.phone.includes(q)).map(r => html`<a class=${'chat' + (r.phone === phone ? ' on' : '')} href=${'#/inbox/' + r.phone}>
+        <span class="av">${initials(r.name || '+')}</span><div><b>${r.name ? r.name + (r.company && r.company !== r.name ? ' · ' + r.company : '') : '+' + r.phone}</b>${r.name && html`<small class="muted">+${r.phone}</small>`}<small>${r.body}</small></div><div class="r"><small>${tm(r.created_at)}</small>${r.unread > 0 && html`<i class="dot">${r.unread}</i>`}</div></a>`)}<//>
     </div>
     ${phone ? html`<${Chat} phone=${phone} user=${user} onSent=${list.reload}/>` : html`<div class="ichat"><${Empty}>Select a chat<//></div><div></div>`}
   </div></div>`;
@@ -64,7 +64,7 @@ function Chat({ phone, user, onSent }) {
     <div class="iside">${d.lead ? html`<${Badge} s="won">Lead auto-created ✓<//><h3>${d.lead.name}</h3>
       <dl><dt>Company</dt><dd>${d.lead.company || '—'}</dd><dt>Need</dt><dd>${d.lead.need || '—'}</dd><dt>Source</dt><dd>${SOURCES[d.lead.source]}${d.lead.source_detail ? ' · ' + d.lead.source_detail : ''}</dd>
       <dt>Assigned to</dt><dd>${d.lead.owner_name || '—'}</dd><dt>Stage</dt><dd><${Badge} s=${d.lead.stage}/></dd></dl>
-      <div class="row gap"><a class="btn b-pri sm" href=${'#/quotations/new?lead=' + d.lead.id}>Quotation</a><a class="btn b-ghost sm" href=${'#/leads/' + d.lead.id}>Open lead</a></div>` : html`<p class="muted">No lead linked yet.</p>`}
+      <div class="row gap"><a class="btn b-pri sm" href=${'#/quotations/new?lead=' + d.lead.id}>Quotation</a><a class="btn b-ghost sm" href=${'#/leads/' + d.lead.id}>Open lead</a></div>` : d.customer ? html`<h3>${d.customer.name}</h3><dl><dt>Company</dt><dd>${d.customer.company || '—'}</dd><dt>City</dt><dd>${d.customer.city || '—'}</dd><dt>Phone</dt><dd>+${phone}</dd></dl><div class="row gap"><a class="btn b-ghost sm" href=${'#/customers/' + d.customer.id}>Open customer</a></div>` : html`<p class="muted">No lead or customer linked yet.</p>`}
       <h4>Quick replies <a class="small" href="#/templates">manage</a></h4><div class="chips">${(d.quick_replies || []).map(t => html`<button class="chip" onClick=${async () => { const f = await api('/api/templates/' + t.id + '/fill', { body: { phone } }); setTxt(f.text); }}>${t.title}</button>`)}</div>
     </div>`}<//>`;
 }
