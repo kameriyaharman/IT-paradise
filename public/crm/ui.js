@@ -63,6 +63,7 @@ export async function sharePdf(path, filename, text, extra = [], opts = {}) {
 export const canWaDirect = () => !!(native() && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.WaShare);
 // Photos from camera/gallery, shrunk on the phone before upload (fast on mobile data, no size errors)
 export async function shrinkImage(file, max = 1600, q = 0.8) {
+  if (file && file.lastModified === 1) return file; // already resized by the phone camera
   try {
     if (!/^image\/(jpe?g|png|webp|heic|heif)/i.test(file.type || 'image/jpeg') && !(file instanceof Blob)) return file;
     const url = URL.createObjectURL(file);
@@ -75,17 +76,40 @@ export async function shrinkImage(file, max = 1600, q = 0.8) {
   } catch (e) { return file; }
 }
 // source: 'camera' | 'gallery'. Android app uses the native camera (asks permission itself); browsers use the file picker.
-export async function pickPhotos(source = 'camera', multiple = true) {
+// Android may close the app while the camera is open (low memory). We note what the photo was for, and when the
+// app comes back (appRestoredResult) we upload it and reopen the same screen instead of landing on Home.
+const PENDING = 'itp_cam_pending';
+export function camPending(ctx) { try { if (ctx) localStorage.setItem(PENDING, JSON.stringify({ ...ctx, hash: location.hash, at: Date.now() })); else localStorage.removeItem(PENDING); } catch (e) { /* storage off */ } }
+let camHooked = false;
+export function hookCameraRestore(onUpload) {
+  const P = native() && window.Capacitor && window.Capacitor.Plugins; if (!P || camHooked) return; camHooked = true;
+  let pend = null; try { pend = JSON.parse(localStorage.getItem(PENDING) || 'null'); } catch (e) { pend = null; }
+  if (pend && Date.now() - pend.at < 15 * 60e3 && pend.hash && location.hash !== pend.hash) location.hash = pend.hash; // back to the job screen
+  if (P.App) P.App.addListener('appRestoredResult', async (d) => {
+    let ctx = null; try { ctx = JSON.parse(localStorage.getItem(PENDING) || 'null'); } catch (e) { ctx = null; }
+    if (!ctx || d.pluginId !== 'Camera' || !d.success || !d.data) return;
+    const list = d.data.photos ? d.data.photos.map(x => x.webPath) : [d.data.webPath];
+    try {
+      const files = await Promise.all(list.filter(Boolean).map(async (w, i) => new File([await (await fetch(w)).blob()], `photo-${Date.now()}-${i}.jpg`, { type: 'image/jpeg' })));
+      if (files.length) { await onUpload(ctx, files); toast('Photo saved ✓'); }
+    } catch (e) { toast('Photo could not be saved — please take it again', 'err'); }
+    camPending(null); if (ctx.hash) location.hash = ctx.hash;
+  });
+}
+export async function pickPhotos(source = 'camera', multiple = true, ctx = null) {
   const P = native() && window.Capacitor && window.Capacitor.Plugins;
   if (P && P.Camera) {
+    if (ctx) camPending(ctx);
     try {
       if (source === 'gallery' && multiple && P.Camera.pickImages) {
         const r = await P.Camera.pickImages({ quality: 75, width: 1600, limit: 10 });
-        return Promise.all(r.photos.map(async (ph, i) => new File([await (await fetch(ph.webPath)).blob()], `photo-${Date.now()}-${i}.jpg`, { type: 'image/jpeg' })));
+        camPending(null);
+        return Promise.all(r.photos.map(async (ph, i) => new File([await (await fetch(ph.webPath)).blob()], `photo-${Date.now()}-${i}.jpg`, { type: 'image/jpeg', lastModified: 1 })));
       }
       const ph = await P.Camera.getPhoto({ source: source === 'gallery' ? 'PHOTOS' : 'CAMERA', resultType: 'uri', quality: 75, width: 1600, correctOrientation: true, saveToGallery: false });
-      return [new File([await (await fetch(ph.webPath)).blob()], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' })];
-    } catch (e) { if (/cancel/i.test(e.message || '')) return []; throw new Error(/denied|permission/i.test(e.message || '') ? 'Camera permission is off — allow it in phone Settings › Apps › IT Paradise › Permissions' : (e.message || 'Camera error')); }
+      camPending(null);
+      return [new File([await (await fetch(ph.webPath)).blob()], `photo-${Date.now()}.jpg`, { type: 'image/jpeg', lastModified: 1 })];
+    } catch (e) { camPending(null); if (/cancel/i.test(e.message || '')) return []; throw new Error(/denied|permission/i.test(e.message || '') ? 'Camera permission is off — allow it in phone Settings › Apps › IT Paradise › Permissions' : (e.message || 'Camera error')); }
   }
   return new Promise((ok) => {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; if (multiple) inp.multiple = true; if (source === 'camera') inp.setAttribute('capture', 'environment');

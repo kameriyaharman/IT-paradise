@@ -146,7 +146,7 @@ export function JobDetail({ id, user, mobile }) {
   const [upl, setUpl] = useState('');
   const upload = async (files, when) => { if (!files || !files.length) return; setUpl(when);
     try { const fd = new FormData(); for (const f of files) fd.append('photos', await shrinkImage(f)); await run(() => api(`jobs/${id}/photos?when=${when}`, { body: fd }), 'Photos uploaded'); q.reload(); } finally { setUpl(''); } };
-  const snap = async (when, source) => { try { upload(await pickPhotos(source), when); } catch (e) { toast(e.message, 'err'); } };
+  const snap = async (when, source) => { try { upload(await pickPhotos(source, true, { job: id, when }), when); } catch (e) { toast(e.message, 'err'); } };
   const setStatus = async (status, extra) => { await run(() => api(`jobs/${id}/status`, { body: { status, ...extra } }), 'Status updated' + (['received', 'awaiting_approval', 'ready', 'delivered'].includes(status) ? ' — customer notified' : '')); q.reload(); };
   return html`<${Load} q=${q}>${(d) => { const j = d.job; const c = d.customer || {}; const cl = j.checklist || []; const dev = j.device || {}; const carry = j.kind === 'carry_in';
     const tracked = d.items.filter(i => i.serial_tracked).reduce((a, i) => a + +i.qty, 0); const bal = d.order ? d.order.total - d.order.paid : 0;

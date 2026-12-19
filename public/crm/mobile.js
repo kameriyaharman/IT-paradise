@@ -1,5 +1,5 @@
 // Staff mobile app (Android APK wraps this): role-based dashboards for Owner, Sales, Technician
-import { html, useState, useEffect, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, toast, run, Btn, Search, Empty, waLink, leadReply, auth, Scanner, STAGES, SOURCES, Modal, F, useForm, PolicyGate , useAlerts, PushToggle } from './ui.js';
+import { html, useState, useEffect, api, patch, useApi, Load, Ic, Badge, Kpi, inr, dt, tm, ago, initials, go, toast, run, Btn, Search, Empty, waLink, leadReply, auth, Scanner, STAGES, SOURCES, Modal, F, useForm, PolicyGate , useAlerts, PushToggle, hookCameraRestore } from './ui.js';
 import * as S from './p-sales.js';
 import * as MK from './p-mkt.js';
 import * as AI from './p-ai.js';
@@ -178,6 +178,7 @@ function useTracker(user) {
   }, [user.id]);
 }
 export function MobileApp({ user, route, onLogout }) {
+  useEffect(() => hookCameraRestore(async (ctx, files) => { const fd = new FormData(); files.forEach(f => fd.append('photos', f)); await api(`jobs/${ctx.job}/photos?when=${ctx.when}`, { body: fd }); }), []);
   useTracker(user);
   const [pol, setPol] = useState(!!(auth.me && auth.me.policy_pending));
   useEffect(() => { const t = setTimeout(() => { if (auth.me && auth.me.policy_pending) setPol(true); }, 1500); return () => clearTimeout(t); }, []);

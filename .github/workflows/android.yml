@@ -63,6 +63,7 @@ jobs:
           sed -i 's/^          //' $D/MainActivity.java
           cat $D/MainActivity.java
           M=android/app/src/main/AndroidManifest.xml
+          grep -q 'largeHeap' $M || sed -i 's/<application /<application android:largeHeap="true" /' $M
           grep -q "<queries>" $M || sed -i 's#<application#<queries>\n        <package android:name="com.whatsapp" />\n        <package android:name="com.whatsapp.w4b" />\n    </queries>\n\n    <application#' $M
 
       - name: Permissions, version & signing
