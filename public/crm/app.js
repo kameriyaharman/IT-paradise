@@ -26,6 +26,7 @@ export function Login({ onDone }) {
     ${err && html`<p class="t-red small">${err}</p>`}
     <button class="btn b-pri big">Login</button>
     <p class="muted small center">Forgot password? Ask the owner to reset it from Team.</p>
+    ${!ADMIN && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) && /Android/.test(navigator.userAgent) && html`<a class="dealer-entry" href="/download/app"><b>⬇ Download the Android app</b><span>Staff app — notifications, camera, WhatsApp PDF sending</span></a>`}
     ${!ADMIN && html`<a class="dealer-entry" href="/dealer/login?app=1"><b>Dealer / reseller?</b><span>Login to dealer portal — dealer prices, cart & orders →</span></a>`}
     ${MOBILE && /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && html`<p class="ios-tip">iPhone: tap <b>Share</b> → <b>Add to Home Screen</b> to install the IT Paradise app.</p>`}${!MOBILE && html`<p class="small center"><a class="t-blue" href="/download/app">Download staff Android app</a></p>`}
   </form></div>`;
